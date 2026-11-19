@@ -8,6 +8,7 @@ import logging
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
@@ -178,7 +179,8 @@ def _send_one(issue, to_email, unsubscribe_url):
         to=[to_email],
     )
     message.attach_alternative(html, "text/html")
-    message.send()
+    if message.send() != 1:
+        raise RuntimeError("Email backend did not accept the message")
 
 
 def send_test_email(issue, to_email=None):
@@ -188,29 +190,56 @@ def send_test_email(issue, to_email=None):
     return to_email
 
 
-def send_digest(issue):
-    """Send to all active subscribers in the issue's region. Returns (sent, failed)."""
-    subscribers = Subscriber.objects.filter(
-        region=issue.region, status=Subscriber.Status.ACTIVE
+def failed_digest_subscribers(issue):
+    """Active original recipients with a failure and no successful delivery."""
+    attempts = EmailSend.objects.filter(digest_issue=issue)
+    return Subscriber.objects.filter(
+        region=issue.region,
+        status=Subscriber.Status.ACTIVE,
+        pk__in=attempts.filter(status=EmailSend.Status.FAILED).values("subscriber_id"),
+    ).exclude(
+        pk__in=attempts.filter(status=EmailSend.Status.SENT).values("subscriber_id")
     )
+
+
+def _send_subscribers(issue, subscribers):
     sent = failed = 0
-    now = timezone.now()
     for subscriber in subscribers.iterator():
         unsubscribe_url = f"{settings.SITE_BASE_URL}/unsubscribe/{subscriber.unsubscribe_token}/"
         try:
             _send_one(issue, subscriber.email, unsubscribe_url)
-            EmailSend.objects.create(
-                digest_issue=issue, subscriber=subscriber, status=EmailSend.Status.SENT
-            )
-            subscriber.last_email_sent_at = now
-            subscriber.save(update_fields=["last_email_sent_at", "updated_at"])
-            sent += 1
         except Exception as exc:
             failed += 1
             EmailSend.objects.create(
                 digest_issue=issue, subscriber=subscriber, status=EmailSend.Status.FAILED
             )
             logger.error("Digest send failed for %s: %s", subscriber.email, exc)
+        else:
+            EmailSend.objects.create(
+                digest_issue=issue, subscriber=subscriber, status=EmailSend.Status.SENT
+            )
+            subscriber.last_email_sent_at = timezone.now()
+            subscriber.save(update_fields=["last_email_sent_at", "updated_at"])
+            sent += 1
+    return sent, failed
+
+
+@transaction.atomic
+def retry_failed_digest(issue):
+    """Serialize retries for an issue and preserve its original publication metadata."""
+    issue = DigestIssue.objects.select_for_update().get(pk=issue.pk)
+    if issue.status != DigestIssue.Status.SENT:
+        raise ValueError("Only sent issues can have failed deliveries retried.")
+    return _send_subscribers(issue, failed_digest_subscribers(issue))
+
+
+def send_digest(issue):
+    """Send to all active subscribers in the issue's region. Returns (sent, failed)."""
+    subscribers = Subscriber.objects.filter(
+        region=issue.region, status=Subscriber.Status.ACTIVE
+    )
+    now = timezone.now()
+    sent, failed = _send_subscribers(issue, subscribers)
 
     issue.status = issue.Status.SENT
     issue.sent_at = now

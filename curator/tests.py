@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from .ai import shorten_event_description
 from .digests import generate_digest_issue, pick_section, upcoming_weekend
-from .emails import render_digest, send_digest
+from .emails import render_digest, send_digest, retry_failed_digest, failed_digest_subscribers
 from .ingest.categorize import categorize
 from .ingest.connectors.base import RawEvent
 from .ingest.connectors.html_config import HTMLConfigConnector
@@ -1207,6 +1207,75 @@ class DigestTests(TestCase):
         issue.refresh_from_db()
         self.assertEqual(issue.status, "sent")
         self.assertIn("unsubscribe", mail.outbox[0].alternatives[0][0].lower())
+
+    def test_retry_failed_only_and_preserves_publication(self):
+        issue = generate_digest_issue("bloomington-normal")
+        good = Subscriber.objects.create(region=self.region, email="good@example.com")
+        bad = Subscriber.objects.create(region=self.region, email="bad@example.com")
+        gone = Subscriber.objects.create(region=self.region, email="gone@example.com")
+        with patch("curator.emails._send_one", side_effect=[None, RuntimeError("temporary"), RuntimeError("temporary")]):
+            self.assertEqual(send_digest(issue), (1, 2))
+        gone.unsubscribe()
+        Subscriber.objects.create(region=self.region, email="new@example.com")
+        # Multiple failed attempts must still yield one recipient.
+        EmailSend.objects.create(digest_issue=issue, subscriber=bad, status="failed")
+        EmailSend.objects.create(digest_issue=issue, subscriber=good, status="failed")
+        self.assertEqual(list(failed_digest_subscribers(issue)), [bad])
+        original = (issue.sent_at, issue.rendered_html)
+        with patch("curator.emails._send_one", side_effect=RuntimeError("temporary")):
+            self.assertEqual(retry_failed_digest(issue), (0, 1))
+        with patch("curator.emails._send_one") as send:
+            self.assertEqual(retry_failed_digest(issue), (1, 0))
+            self.assertEqual(send.call_args.args[1], bad.email)
+            self.assertEqual(retry_failed_digest(issue), (0, 0))
+            send.assert_called_once()
+        issue.refresh_from_db()
+        bad.refresh_from_db()
+        self.assertIsNotNone(bad.last_email_sent_at)
+        self.assertEqual((issue.sent_at, issue.rendered_html), original)
+
+    def test_retry_dashboard_action_and_count(self):
+        issue = generate_digest_issue("bloomington-normal")
+        subscriber = Subscriber.objects.create(region=self.region, email="failed@example.com")
+        EmailSend.objects.create(digest_issue=issue, subscriber=subscriber, status="failed")
+        url = f"/admin-dashboard/digests/{issue.pk}/"
+        with patch("curator.emails._send_one") as send:
+            self.assertEqual(self.client.post(url, {"action": "retry_failed"}).status_code, 302)
+            send.assert_not_called()
+        User.objects.create_superuser("retryadmin", "admin@example.com", "pass12345")
+        self.client.login(username="retryadmin", password="pass12345")
+        with self.assertRaises(ValueError):
+            retry_failed_digest(issue)
+        with patch("curator.emails._send_one") as send:
+            self.client.post(url, {"action": "retry_failed"})
+            send.assert_not_called()
+        issue.status = DigestIssue.Status.SENT
+        issue.save(update_fields=["status"])
+        self.assertContains(self.client.get(url), "Retry failed sends (1)")
+        with patch("curator.emails._send_one", side_effect=RuntimeError("temporary")):
+            response = self.client.post(url, {"action": "retry_failed"}, follow=True)
+            self.assertContains(response, "Retry complete: 0 sent, 1 failed.")
+            self.assertContains(response, "Retry failed sends (1)")
+        # Exercise the real renderer and Django mail backend through the route.
+        response = self.client.post(url, {"action": "retry_failed"}, follow=True)
+        self.assertContains(response, "Retry complete: 1 sent, 0 failed.")
+        self.assertNotContains(response, "Retry failed sends (")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [subscriber.email])
+        self.assertEqual(mail.outbox[0].subject, issue.subject_line)
+        self.assertIn(subscriber.unsubscribe_token, mail.outbox[0].body)
+        self.assertTrue(EmailSend.objects.filter(
+            digest_issue=issue, subscriber=subscriber, status="sent"
+        ).exists())
+        self.client.post(url, {"action": "retry_failed"})
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_zero_backend_result_is_recorded_as_failure(self):
+        issue = generate_digest_issue("bloomington-normal")
+        Subscriber.objects.create(region=self.region, email="failed@example.com")
+        with patch("curator.emails.EmailMultiAlternatives.send", return_value=0):
+            self.assertEqual(send_digest(issue), (0, 1))
+        self.assertEqual(failed_digest_subscribers(issue).count(), 1)
 
 
 class AutomationPanelTests(TestCase):

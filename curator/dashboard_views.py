@@ -23,7 +23,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .ai import AIShorteningError, shorten_event_description, draft_quick_event
 from .automations import get_automations
 from .digests import duplicate_digest_issue, generate_digest_issue, upcoming_weekend
-from .emails import email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_welcome_email
+from .emails import failed_digest_subscribers, retry_failed_digest, email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_welcome_email
 from .forms import EventCopyForm, EventForm, ManualEventForm, QuickEventDraftForm, QuickEventForm
 from .ingest.dedupe import duplicate_group_key
 from .ingest.score import score_event
@@ -535,6 +535,16 @@ def digest_detail(request, issue_id):
                 messages.success(request, "Public page re-rendered in the current design.")
             else:
                 messages.error(request, "Only sent issues have a public page snapshot.")
+        elif action == "retry_failed":
+            if issue.status != DigestIssue.Status.SENT:
+                messages.error(request, "Only sent issues can have failed deliveries retried.")
+            else:
+                sent, failed = retry_failed_digest(issue)
+                message = f"Retry complete: {sent} sent, {failed} failed."
+                if failed:
+                    messages.warning(request, message)
+                else:
+                    messages.success(request, message)
         elif action == "send_final":
             if issue.status == DigestIssue.Status.SENT:
                 messages.error(request, "This issue was already sent.")
@@ -568,6 +578,7 @@ def digest_detail(request, issue_id):
         "featured_pk": featured.pk if featured else None,
         "featured_is_pinned": featured.featured if featured else False,
         "removed": issue.digest_events.filter(include_in_email=False).select_related("event"),
+        "failed_subscriber_count": failed_digest_subscribers(issue).count(),
         "active_subscriber_count": issue.region.subscribers.filter(
             status=Subscriber.Status.ACTIVE
         ).count(),
