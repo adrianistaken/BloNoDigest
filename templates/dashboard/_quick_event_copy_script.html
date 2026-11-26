@@ -8,9 +8,16 @@
   const pagination = document.getElementById('copy-pagination');
   const previous = document.getElementById('copy-prev');
   const next = document.getElementById('copy-next');
+  const titleSearch = filters.elements.q;
   let page = 1;
   let requestId = 0;
   let loaded = false;
+  let searchTimer;
+  function scheduleLoad() {
+    requestId++;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => load(), 300);
+  }
   async function load(requestedPage = 1) {
     const currentRequest = ++requestId;
     const params = new URLSearchParams(new FormData(filters));
@@ -67,7 +74,13 @@
   }
   picker.addEventListener('toggle', () => { if (picker.open && !loaded) load(); });
   filters.addEventListener('submit', event => { event.preventDefault(); load(); });
-  filters.addEventListener('reset', () => { setTimeout(() => load(), 0); });
+  titleSearch.addEventListener('input', scheduleLoad);
+  filters.elements.week.addEventListener('change', () => { clearTimeout(searchTimer); load(); });
+  filters.elements.status.addEventListener('change', () => { clearTimeout(searchTimer); load(); });
+  filters.addEventListener('reset', () => {
+    clearTimeout(searchTimer);
+    setTimeout(() => load(), 0);
+  });
   previous.addEventListener('click', () => load(page - 1));
   next.addEventListener('click', () => load(page + 1));
 })();

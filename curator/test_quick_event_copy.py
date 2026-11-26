@@ -85,3 +85,13 @@ class QuickEventCopyTests(TestCase):
         self.assertEqual(fields['editorial_price'], '$5')
         self.assertEqual(len(self.client.get(self.url, {'page': 2}).json()['events']), 1)
         self.assertEqual(self.client.get(self.url, {'q': 'absent'}).json()['count'], 0)
+
+    def test_title_search_covers_all_past_events_in_recent_order(self):
+        now = timezone.now()
+        newest = self.event(starts_at=now - timedelta(days=1), canonical_title='Market night')
+        self.event(starts_at=now - timedelta(days=2), canonical_title='Other event')
+        oldest = self.event(starts_at=now - timedelta(days=100), editorial_title='Market day')
+        self.event(starts_at=now + timedelta(days=1), canonical_title='Future market')
+
+        data = self.client.get(self.url, {'q': 'market'}).json()
+        self.assertEqual([event['id'] for event in data['events']], [newest.pk, oldest.pk])
