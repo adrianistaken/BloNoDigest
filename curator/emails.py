@@ -13,6 +13,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from .models import DigestIssue, EmailSend, Subscriber
+from .time_formatting import digest_time_sort_key
 
 logger = logging.getLogger("curator.emails")
 
@@ -28,21 +29,17 @@ def _display_postal_address():
 
 
 def _timed_first(events):
-    """Chronological, but unknown-time events last — they're stored at
-    midnight, and listing them first would misread as "starts early"."""
-    return sorted(events, key=lambda de: (not de.event.time_is_known, de.event.starts_at, de.id))
+    """Order by displayed clock time, falling back to the stored start."""
+    return sorted(events, key=lambda de: (digest_time_sort_key(de.display_time, de.event.starts_at), de.id))
 
 
 def _day_ordered(events):
-    """Strictly day-by-day: days in order, and within each day timed events
-    first. (Sorting unknown-time events to the end of the whole section would
-    split a day into two runs and duplicate its sub-header.)"""
+    """Order by local day and displayed time so day subheaders stay together."""
     return sorted(
         events,
         key=lambda de: (
             timezone.localtime(de.event.starts_at).date(),
-            not de.event.time_is_known,
-            de.event.starts_at,
+            digest_time_sort_key(de.display_time, de.event.starts_at),
             de.id,
         ),
     )

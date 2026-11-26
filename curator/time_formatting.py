@@ -1,6 +1,7 @@
 """The shared newsletter time style, without guessing missing AM/PM labels."""
 
 import re
+from django.utils import timezone
 from datetime import time
 
 
@@ -78,3 +79,24 @@ def normalize_event_time(value):
     text = re.sub(r"\bmidnight\b", "12am", text, flags=re.I)
     text = _RANGE_RE.sub(_format_range, text)
     return _TIME_RE.sub(_format_single, text)
+import re
+
+
+def digest_time_sort_key(display_time, starts_at):
+    """Use the first readable clock time, falling back to the stored start."""
+    value = (display_time or "").strip().lower()
+    if value:
+        range_match = re.search(r"(?<!\d)(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*[-–—]\s*(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(a\.?m\.?|p\.?m\.?)\b", value)
+        if range_match:
+            hour = int(range_match.group(1)) % 12 + (12 if range_match.group(3).startswith("p") else 0)
+            return (0, hour * 60 + int(range_match.group(2) or 0))
+        if re.search(r"\bnoon\b", value):
+            return (0, 12 * 60)
+        if re.search(r"\bmidnight\b", value):
+            return (0, 0)
+        match = re.search(r"(?<!\d)(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)\b", value)
+        if match:
+            hour = int(match.group(1)) % 12 + (12 if match.group(3).startswith("p") else 0)
+            return (0, hour * 60 + int(match.group(2) or 0))
+    local_start = timezone.localtime(starts_at)
+    return (1, local_start.hour * 60 + local_start.minute)

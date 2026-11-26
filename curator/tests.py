@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from .ai import shorten_event_description
 from .digests import generate_digest_issue, pick_section, upcoming_weekend
-from .emails import render_digest, send_digest, retry_failed_digest, failed_digest_subscribers
+from .emails import email_layout, render_digest, send_digest, retry_failed_digest, failed_digest_subscribers
 from .ingest.categorize import categorize
 from .ingest.connectors.base import RawEvent
 from .ingest.connectors.html_config import HTMLConfigConnector
@@ -552,6 +552,36 @@ class DigestTests(TestCase):
         self.assertIn("Low quality", titles)
         next_week = issue.digest_events.get(event__canonical_title="Next week concert")
         self.assertEqual(next_week.section, "next_week")
+
+    def test_digest_events_follow_start_time_after_generation_and_placement(self):
+        late = self._event("Late event", hour=19, score=20)
+        early = self._event("Early event", hour=9, score=1)
+        issue = generate_digest_issue(self.region.slug, start_date=self.friday)
+        self.assertEqual(
+            list(issue.digest_events.order_by("position").values_list("event_id", flat=True)),
+            [early.pk, late.pk],
+        )
+        days, _ = email_layout(issue)
+        self.assertEqual([de.event_id for de in days[0]["events"]], [early.pk, late.pk])
+
+        section = issue.custom_sections.create(title="Selected events", position=0)
+        for entry in issue.digest_events.all():
+            entry.custom_section = section
+            entry.save(update_fields=["custom_section"])
+        _, sections = email_layout(issue)
+        self.assertEqual([de.event_id for de in sections[0]["events"]], [early.pk, late.pk])
+
+    def test_copy_desk_time_controls_digest_order(self):
+        late = self._event("Late event", hour=19)
+        early = self._event("Early event", hour=9)
+        issue = generate_digest_issue(self.region.slug, start_date=self.friday)
+        late.editorial_time = "Doors 7pm"
+        late.save(update_fields=["editorial_time"])
+        early_entry = issue.digest_events.get(event=early)
+        early_entry.custom_time = "8pm"
+        early_entry.save(update_fields=["custom_time"])
+        days, _ = email_layout(issue)
+        self.assertEqual([de.event_id for de in days[0]["events"]], [late.pk, early.pk])
 
     def test_weekend_sections_do_not_drop_approved_overflow(self):
         for categories, city in [([], "Bloomington"), (["family"], "Normal"), ([], "Peoria")]:

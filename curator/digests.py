@@ -11,6 +11,7 @@ from django.utils import timezone
 from zoneinfo import ZoneInfo
 
 from .models import DigestEvent, DigestIssue, Event, Region
+from .time_formatting import digest_time_sort_key
 
 NEXT_WEEK_MIN_SCORE = 8
 TOP_PICKS_COUNT = 5
@@ -143,7 +144,7 @@ def generate_digest_issue(region_slug, start_date=None):
         sections["next_week"] = next_week_events
 
     for section, events in sections.items():
-        for position, event in enumerate(events):
+        for position, event in enumerate(sorted(events, key=lambda event: (timezone.localtime(event.starts_at).date(), digest_time_sort_key(event.display_time, event.starts_at), event.pk))):
             DigestEvent.objects.create(
                 digest_issue=issue, event=event, section=section, position=position
             )
