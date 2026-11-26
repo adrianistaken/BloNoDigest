@@ -290,6 +290,8 @@ def quick_event_choices(request):
     with timezone.override(ZoneInfo(region.timezone)):
         events = region.events.all()
         week = request.GET.get("week", "")
+        status = request.GET.get("status", "")
+        query = request.GET.get("q", "").strip()
         if week:
             try:
                 day = datetime.strptime(week, "%Y-%m-%d").date()
@@ -300,16 +302,14 @@ def quick_event_choices(request):
             except (ValueError, OverflowError):
                 return JsonResponse({"error": "Choose a valid date within the week."}, status=400)
             events = events.filter(starts_at__gte=start_at, starts_at__lt=end_at)
-        else:
+        elif not status and not query:
             events = events.filter(starts_at__lt=timezone.now())
-        status = request.GET.get("status", "")
         if status == "approved":
             events = events.filter(status=Event.Status.APPROVED)
         elif status == "not_approved":
             events = events.exclude(status=Event.Status.APPROVED)
         elif status:
             return JsonResponse({"error": "Choose a valid approval status."}, status=400)
-        query = request.GET.get("q", "").strip()
         if query:
             events = events.filter(Q(canonical_title__icontains=query) | Q(editorial_title__icontains=query))
         page = Paginator(events.order_by("-starts_at", "-pk"), 20).get_page(request.GET.get("page"))
