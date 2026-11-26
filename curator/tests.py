@@ -1359,6 +1359,27 @@ class AutomationPanelTests(TestCase):
     },
 )
 class DashboardAuthTests(TestCase):
+    def test_send_one_records_real_delivery_and_skips_repeat(self):
+        region = make_region()
+        issue = generate_digest_issue(region.slug)
+        subscriber = Subscriber.objects.create(region=region, email="one@example.com")
+        Subscriber.objects.create(region=region, email="other@example.com")
+        User.objects.create_superuser("admin", "admin@example.com", "pass12345")
+        self.client.login(username="admin", password="pass12345")
+        url = f"/admin-dashboard/digests/{issue.pk}/"
+
+        self.client.post(url, {"action": "send_one", "recipient_email": "one@example.com"})
+        subscriber.refresh_from_db()
+        issue.refresh_from_db()
+        self.assertIsNotNone(subscriber.last_email_sent_at)
+        self.assertEqual(issue.status, DigestIssue.Status.SENT)
+        self.assertEqual(issue.email_sends.filter(status="sent", subscriber=subscriber).count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(str(subscriber.unsubscribe_token), mail.outbox[0].body)
+
+        self.client.post(url, {"action": "send_one", "recipient_email": "one@example.com"})
+        self.assertEqual(len(mail.outbox), 1)
+
     def test_welcome_test_sends_existing_template_without_subscribing(self):
         make_region()
         User.objects.create_superuser("admin", "admin@example.com", "pass12345")

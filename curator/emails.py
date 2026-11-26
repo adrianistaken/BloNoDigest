@@ -230,20 +230,27 @@ def retry_failed_digest(issue):
     return _send_subscribers(issue, failed_digest_subscribers(issue))
 
 
-def send_digest(issue):
-    """Send to all active subscribers in the issue's region. Returns (sent, failed)."""
+def send_digest(issue, subscriber=None):
+    """Publish an issue and send to active recipients, optionally just one."""
     subscribers = Subscriber.objects.filter(
         region=issue.region, status=Subscriber.Status.ACTIVE
+    )
+    if subscriber is not None:
+        subscribers = subscribers.filter(pk=subscriber.pk)
+    subscribers = subscribers.exclude(
+        pk__in=EmailSend.objects.filter(
+            digest_issue=issue, status=EmailSend.Status.SENT
+        ).values("subscriber_id")
     )
     now = timezone.now()
     sent, failed = _send_subscribers(issue, subscribers)
 
-    issue.status = issue.Status.SENT
-    issue.sent_at = now
-    # Freeze the public web version as it looks today — the archive is a
-    # historical record, not a re-render in whatever the current design is.
-    issue.rendered_html, _ = render_digest(issue, unsubscribe_url="", web_version=True)
-    issue.save(update_fields=["status", "sent_at", "rendered_html", "updated_at"])
+    if issue.status != issue.Status.SENT:
+        issue.status = issue.Status.SENT
+        issue.sent_at = now
+        # Freeze the public web version at publication.
+        issue.rendered_html, _ = render_digest(issue, unsubscribe_url="", web_version=True)
+        issue.save(update_fields=["status", "sent_at", "rendered_html", "updated_at"])
     return sent, failed
 
 

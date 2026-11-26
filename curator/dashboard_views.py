@@ -551,6 +551,26 @@ def digest_detail(request, issue_id):
             else:
                 sent, failed = send_digest(issue)
                 messages.success(request, f"Digest sent to {sent} subscribers ({failed} failed).")
+        elif action == "send_one":
+            email = request.POST.get("recipient_email", "").strip().lower()
+            try:
+                validate_email(email)
+            except ValidationError:
+                messages.error(request, "Enter a valid subscriber email address.")
+            else:
+                subscriber = Subscriber.objects.filter(
+                    region=issue.region, email__iexact=email, status=Subscriber.Status.ACTIVE
+                ).first()
+                if subscriber is None:
+                    messages.error(request, "No active subscriber with that email address exists in this region.")
+                elif issue.email_sends.filter(subscriber=subscriber, status="sent").exists():
+                    messages.error(request, "This subscriber already received this digest.")
+                else:
+                    sent, failed = send_digest(issue, subscriber=subscriber)
+                    if sent:
+                        messages.success(request, f"Digest delivered to {subscriber.email}; Last email was updated.")
+                    else:
+                        messages.error(request, f"Delivery to {subscriber.email} failed; Last email was not updated.")
         return redirect("dashboard:digest_detail", issue_id=issue.pk)
 
     days, sections = email_layout(issue)

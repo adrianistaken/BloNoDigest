@@ -15,6 +15,11 @@
       <input type="email" name="test_email" placeholder="test @ (default: admin)" class="border rounded px-2 py-1.5 text-sm">
       <button name="action" value="send_test" class="bg-slate-200 text-sm px-4 py-2 rounded hover:bg-slate-300">Send test</button>
     </form>
+    <form method="post" class="flex gap-2 items-center" onsubmit="return confirm('Send this real digest to this one active subscriber?')">
+      {% csrf_token %}
+      <input type="email" name="recipient_email" required placeholder="Subscriber email" aria-label="Subscriber email" class="border rounded px-2 py-1.5 text-sm">
+      <button name="action" value="send_one" class="bg-green-700 text-white text-sm px-4 py-2 rounded hover:bg-green-800">Send to one subscriber</button>
+    </form>
     {% if issue.status != 'sent' %}
     <form method="post" onsubmit="return confirm('Send this digest to {{ active_subscriber_count }} active subscribers?')">
       {% csrf_token %}
