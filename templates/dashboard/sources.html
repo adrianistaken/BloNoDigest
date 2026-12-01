@@ -3,16 +3,16 @@
 {% block title %}Sources — Digest Admin{% endblock %}
 
 {% block content %}
-<div class="flex items-center justify-between">
+<div class="dash-heading">
   <div>
-    <h1 class="text-2xl font-bold">Event sources</h1>
-    <p class="mt-1 text-sm text-slate-500">Imports retry temporary blocking up to three times. <a href="{% url 'dashboard:import_runs' %}" class="text-blue-700 hover:underline">View the full run history →</a></p>
+    <p class="dash-kicker">Collection</p><h1>Sources</h1>
+    <p class="dash-subtitle">Check what is importing and retry a source when it needs attention.</p>
   </div>
-  <a href="/django-admin/curator/eventsource/add/" class="bg-slate-900 text-white text-sm px-4 py-2 rounded hover:bg-slate-700">+ Add source</a>
+  <div class="dash-actions"><a href="{% url 'dashboard:import_runs' %}" class="dash-button secondary">Import history</a><a href="/django-admin/curator/eventsource/add/" class="dash-button">+ Add source</a></div>
 </div>
 
-<div class="bg-white rounded shadow mt-4 overflow-x-auto">
-  <table class="w-full text-sm">
+<div class="dash-panel dash-table-wrap mt-5">
+  <table class="dash-table">
     <thead class="bg-slate-50 text-left text-slate-500">
       <tr>
         <th class="px-4 py-2">Name</th>
@@ -69,4 +69,6 @@
     </tbody>
   </table>
 </div>
+
+<section class="dash-panel mt-5"><div class="dash-panel-title">Scheduled imports</div><div class="source-schedule-list">{% for automation in automations %}<div><strong>{{ automation.name }}</strong><span>{{ automation.schedule|default:"No schedule configured" }}</span><small>Last evidence: {{ automation.last_evidence|default:"None yet" }}</small></div>{% endfor %}</div></section>
 {% endblock %}

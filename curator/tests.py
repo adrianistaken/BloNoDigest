@@ -1,10 +1,10 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
 from django.core import mail
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from .ai import shorten_event_description
@@ -654,6 +654,40 @@ class DigestTests(TestCase):
         self.assertTrue(issue.digest_events.filter(pk=entry.pk).exists())
         self.assertTrue(Event.objects.filter(pk=event.pk).exists())
 
+    def test_update_draft_from_events_keeps_editorial_layout(self):
+        original = self._event("Original event")
+        issue = generate_digest_issue(self.region.slug)
+        section = issue.custom_sections.create(title="My picks", position=0)
+        entry = issue.digest_events.get(event=original)
+        entry.custom_section = section
+        entry.custom_title = "My custom title"
+        entry.save()
+        added = self._event("Newly approved event", day_offset=1)
+        original.status = Event.Status.REJECTED
+        original.save()
+        self.client.force_login(User.objects.create_user("draft-editor", is_staff=True))
+
+        url = f"/admin-dashboard/digests/{issue.pk}/"
+        preview = self.client.get(url)
+        self.assertContains(preview, "Update draft from events")
+        self.assertContains(preview, "Newly approved event")
+        response = self.client.post(url, {"action": "sync_events"})
+        self.assertRedirects(response, url)
+
+        entry.refresh_from_db()
+        self.assertFalse(entry.include_in_email)
+        self.assertEqual(entry.custom_section_id, section.pk)
+        self.assertEqual(entry.custom_title, "My custom title")
+        self.assertTrue(issue.digest_events.filter(event=added, include_in_email=True).exists())
+
+    def test_copy_edits_show_in_existing_draft_without_regeneration(self):
+        event = self._event("Copy change event", description="Old source copy")
+        issue = generate_digest_issue(self.region.slug)
+        event.editorial_description = "Updated newsletter wording"
+        event.save()
+        html, _ = render_digest(issue, "#")
+        self.assertIn("Updated newsletter wording", html)
+
     def test_duplicate_requires_staff_and_post(self):
         issue = generate_digest_issue(self.region.slug)
         url = f"/admin-dashboard/digests/{issue.pk}/"
@@ -767,14 +801,14 @@ class DigestTests(TestCase):
         User.objects.create_superuser("timekeeper", "time@example.com", "pass12345")
         self.client.login(username="timekeeper", password="pass12345")
         page = self.client.get(f"/admin-dashboard/digests/{issue.pk}/")
-        self.assertContains(page, "Edit newsletter copy in Copy desk")
+        self.assertContains(page, f'/admin-dashboard/events/?event={event.pk}')
         self.assertContains(page, "Day-by-day (under its calendar date)")
         self.assertContains(page, "previewScrollY")
         self.assertContains(page, "scrollTo(0, previewScrollY)")
         response = self.client.post(
-            "/admin-dashboard/copy-desk/",
+            f"/admin-dashboard/events/{event.pk}/action/",
             {
-                "event_id": event.pk,
+                "action": "save_copy", "save_copy": "1",
                 f"event-{event.pk}-editorial_time": "Doors 6:00 PM; fights 7:00 PM",
             },
             HTTP_X_REQUESTED_WITH="XMLHttpRequest",
@@ -1320,12 +1354,12 @@ class AutomationPanelTests(TestCase):
         self.assertIn("11:00 UTC", weekly)
         self.assertEqual(humanize_cron("bad input"), "cron: bad input (UTC)")
 
-    def test_home_shows_automation_schedules(self):
+    def test_sources_show_automation_schedules(self):
         make_region()
         User.objects.create_superuser("admin", "admin@example.com", "pass12345")
         self.client.login(username="admin", password="pass12345")
-        response = self.client.get("/admin-dashboard/")
-        self.assertContains(response, "Automations")
+        response = self.client.get("/admin-dashboard/sources/")
+        self.assertContains(response, "Scheduled imports")
         self.assertContains(response, "Nightly event import")
         self.assertNotContains(response, "Thursday digest draft")
 
@@ -1425,25 +1459,271 @@ class DashboardAuthTests(TestCase):
         User.objects.create_superuser("admin2", "a2@example.com", "pass12345")
         self.client.login(username="admin2", password="pass12345")
 
-        response = self.client.get("/admin-dashboard/events/?sort=score&dir=desc")
+        response = self.client.get("/admin-dashboard/events/?status=&filter=&sort=score&dir=desc")
         events = list(response.context["page"])
         self.assertEqual([e.pk for e in events], [high.pk, low.pk])
         self.assertEqual(response.context["result_count"], 2)
 
-        response = self.client.get("/admin-dashboard/events/?sort=score&dir=asc")
+        response = self.client.get("/admin-dashboard/events/?status=&filter=&sort=score&dir=asc")
         events = list(response.context["page"])
         self.assertEqual([e.pk for e in events], [low.pk, high.pk])
 
         response = self.client.get("/admin-dashboard/events/?sort=evil_column")
         self.assertEqual(response.status_code, 200)  # bad sort keys fall back safely
 
+    def test_event_queue_panel_and_ajax_review(self):
+        region = make_region()
+        friday, _ = upcoming_weekend(region.timezone)
+        event = Event.objects.create(
+            region=region,
+            canonical_title="Library concert",
+            starts_at=timezone.make_aware(datetime.combine(friday, time(18, 0))),
+            status=Event.Status.NEEDS_REVIEW,
+            description="Concert details from the source.",
+        )
+        user = User.objects.create_superuser("reviewer", "reviewer@example.com", "pass12345")
+        self.client.force_login(user)
+
+        queue = self.client.get("/admin-dashboard/events/")
+        self.assertContains(queue, "Library concert")
+        self.assertEqual(queue.context["current"]["q"], "")
+        self.assertNotContains(queue, "Review queue")
+        self.assertNotContains(queue, 'name="source"')
+        self.assertNotContains(queue, "Add Quick Event")
+        next_event = Event.objects.create(
+            region=region, canonical_title="Next review", starts_at=event.starts_at + timedelta(hours=1),
+            status=Event.Status.NEEDS_REVIEW,
+        )
+        selected_queue = self.client.get(f"/admin-dashboard/events/?selected={next_event.pk}")
+        self.assertEqual(selected_queue.context["selected_event"].pk, next_event.pk)
+        panel = self.client.get(f"/admin-dashboard/events/{event.pk}/panel/")
+        self.assertContains(panel, "Newsletter copy")
+        self.assertContains(panel, "Concert details from the source.")
+
+        response = self.client.post(
+            f"/admin-dashboard/events/{event.pk}/action/",
+            {"action": "approve"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(response.json()["status"], Event.Status.APPROVED)
+        event.refresh_from_db()
+        self.assertTrue(event.approved_for_digest)
+
+    def test_event_review_shows_newsletter_fields_and_approves_with_csrf(self):
+        region = make_region()
+        friday, _ = upcoming_weekend(region.timezone)
+        event = Event.objects.create(
+            region=region,
+            canonical_title="Source concert",
+            editorial_title="Friday night concert",
+            starts_at=timezone.make_aware(datetime.combine(friday, time(18, 0))),
+            editorial_time="6–8pm",
+            venue_name="The Venue",
+            editorial_location="Downtown stage",
+            editorial_price="Free",
+            description="Imported source description.",
+            editorial_description="The edited newsletter description.",
+            status=Event.Status.NEEDS_REVIEW,
+        )
+        user = User.objects.create_superuser("csrf-reviewer", "csrf@example.com", "pass12345")
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(user)
+        queue = client.get("/admin-dashboard/events/")
+        panel = client.get(f"/admin-dashboard/events/{event.pk}/panel/")
+        for response in (queue, panel):
+            for expected in (
+                "From the source", "Newsletter copy", "Shorten with AI",
+                "Approve &amp; save", "Friday night concert", "6-8pm",
+                "Downtown stage", "Free", "The edited newsletter description.",
+            ):
+                self.assertContains(response, expected)
+
+        response = client.post(
+            f"/admin-dashboard/events/{event.pk}/action/",
+            {"action": "approve", "csrfmiddlewaretoken": client.cookies["csrftoken"].value},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Event.Status.APPROVED)
+
+        event.status = Event.Status.NEEDS_REVIEW
+        event.approved_for_digest = False
+        event.save(update_fields=["status", "approved_for_digest"])
+        return_path = "/admin-dashboard/events/?status=needs_review&filter=this_weekend"
+        response = client.post(
+            f"/admin-dashboard/events/{event.pk}/action/",
+            {"action": "approve", "next": return_path,
+             "csrfmiddlewaretoken": client.cookies["csrftoken"].value},
+        )
+        self.assertRedirects(response, return_path, fetch_redirect_response=False)
+        event.refresh_from_db()
+        self.assertEqual(event.status, Event.Status.APPROVED)
+        self.assertTrue(event.approved_for_digest)
+
+    def test_approve_and_save_copy_is_atomic(self):
+        region = make_region()
+        event = Event.objects.create(
+            region=region, canonical_title="Source title", starts_at=timezone.now(),
+            description="Source description", status=Event.Status.NEEDS_REVIEW,
+        )
+        self.client.force_login(User.objects.create_user("review-editor", is_staff=True))
+        url = f"/admin-dashboard/events/{event.pk}/action/"
+        prefix = f"event-{event.pk}-"
+        response = self.client.post(url, {
+            "action": "approve", "save_copy": "1",
+            prefix + "editorial_title": "Newsletter title",
+            prefix + "editorial_description": "Shortened description",
+        })
+        self.assertRedirects(response, "/admin-dashboard/events/", fetch_redirect_response=False)
+        event.refresh_from_db()
+        self.assertEqual(event.status, Event.Status.APPROVED)
+        self.assertTrue(event.approved_for_digest)
+        self.assertEqual(event.editorial_title, "Newsletter title")
+        self.assertEqual(event.editorial_description, "Shortened description")
+
+        event.status = Event.Status.NEEDS_REVIEW
+        event.approved_for_digest = False
+        event.save(update_fields=["status", "approved_for_digest"])
+        response = self.client.post(url, {
+            "action": "approve", "save_copy": "1",
+            prefix + "editorial_title": "x" * 301,
+        })
+        self.assertRedirects(response, "/admin-dashboard/events/", fetch_redirect_response=False)
+        event.refresh_from_db()
+        self.assertEqual(event.status, Event.Status.NEEDS_REVIEW)
+        self.assertFalse(event.approved_for_digest)
+        self.assertEqual(event.editorial_title, "Newsletter title")
+
+    def test_save_copy_keeps_status_and_opens_event_outside_review_queue(self):
+        region = make_region()
+        event = Event.objects.create(
+            region=region, canonical_title="Past event", starts_at=timezone.now() - timedelta(days=30),
+            description="Source description", status=Event.Status.REJECTED,
+        )
+        self.client.force_login(User.objects.create_user("copy-editor", is_staff=True))
+        focused_url = f"/admin-dashboard/events/?event={event.pk}"
+        page = self.client.get(focused_url)
+        self.assertEqual(page.context["selected_event"].pk, event.pk)
+        self.assertContains(page, "Save copy")
+        self.assertNotContains(page, "Copy desk")
+        self.assertRedirects(self.client.get(f"/admin-dashboard/copy-desk/?event={event.pk}"), focused_url)
+
+        response = self.client.post(f"/admin-dashboard/events/{event.pk}/action/", {
+            "action": "save_copy", "save_copy": "1",
+            f"event-{event.pk}-editorial_title": "Better title",
+            f"event-{event.pk}-editorial_description": "Short copy.",
+        }, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Event.Status.REJECTED)
+        event.refresh_from_db()
+        self.assertEqual(event.status, Event.Status.REJECTED)
+        self.assertFalse(event.approved_for_digest)
+        self.assertEqual(event.editorial_title, "Better title")
+        self.assertEqual(event.editorial_description, "Short copy.")
+        self.assertEqual(list(response.wsgi_request._messages), [])
+
+    def test_review_editor_prefills_source_without_freezing_unchanged_copy(self):
+        region = make_region()
+        event = Event.objects.create(
+            region=region, canonical_title="Source title",
+            starts_at=timezone.make_aware(datetime(2026, 12, 4, 18, 0)),
+            venue_name="Town Hall", city="Bloomington", price_text="Free",
+            description="Source description", status=Event.Status.NEEDS_REVIEW,
+        )
+        self.client.force_login(User.objects.create_user("source-reviewer", is_staff=True))
+        panel = self.client.get(f"/admin-dashboard/events/{event.pk}/panel/")
+        form = panel.context["copy_form"]
+        source_values = {
+            "editorial_title": "Source title",
+            "editorial_time": "6pm",
+            "editorial_location": "Town Hall, Bloomington",
+            "editorial_price": "Free",
+            "editorial_description": "Source description",
+        }
+        for field, value in source_values.items():
+            self.assertEqual(form.initial[field], value)
+        self.assertContains(panel, 'value="Source title"')
+        self.assertContains(panel, 'value="Town Hall, Bloomington"')
+        self.assertContains(panel, "Source description</textarea>")
+
+        prefix = f"event-{event.pk}-"
+        response = self.client.post(f"/admin-dashboard/events/{event.pk}/action/", {
+            "action": "approve", "save_copy": "1",
+            **{prefix + field: value for field, value in source_values.items()},
+        })
+        self.assertEqual(response.status_code, 302)
+        event.refresh_from_db()
+        self.assertEqual(event.status, Event.Status.APPROVED)
+        for field in source_values:
+            self.assertEqual(getattr(event, field), "")
+
+        event.canonical_title = "Updated source title"
+        event.description = "Updated source description"
+        event.save(update_fields=["canonical_title", "description"])
+        panel = self.client.get(f"/admin-dashboard/events/{event.pk}/panel/")
+        self.assertEqual(panel.context["copy_form"].initial["editorial_title"], "Updated source title")
+        self.assertEqual(panel.context["copy_form"].initial["editorial_description"], "Updated source description")
+
+        long_price = "Source price details " * 7
+        event.price_text = long_price
+        event.save(update_fields=["price_text"])
+        panel = self.client.get(f"/admin-dashboard/events/{event.pk}/panel/")
+        self.assertEqual(panel.context["copy_form"].initial["editorial_price"], long_price.strip())
+        form_values = {
+            prefix + field: panel.context["copy_form"].initial[field]
+            for field in source_values
+        }
+        self.client.post(f"/admin-dashboard/events/{event.pk}/action/", {
+            "action": "approve", "save_copy": "1", **form_values,
+        })
+        event.refresh_from_db()
+        self.assertEqual(event.editorial_price, "")
+
+    def test_inline_review_actions_return_json_without_top_messages(self):
+        region = make_region()
+        event = Event.objects.create(
+            region=region, canonical_title="Inline review", starts_at=timezone.now(),
+            status=Event.Status.NEEDS_REVIEW,
+        )
+        self.client.force_login(User.objects.create_user("inline-reviewer", is_staff=True))
+        url = f"/admin-dashboard/events/{event.pk}/action/"
+        prefix = f"event-{event.pk}-"
+        response = self.client.post(url, {
+            "action": "approve", "save_copy": "1",
+            prefix + "editorial_description": "Edited newsletter copy.",
+        }, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Event.Status.APPROVED)
+        self.assertEqual(list(response.wsgi_request._messages), [])
+        event.refresh_from_db()
+        self.assertEqual(event.editorial_description, "Edited newsletter copy.")
+
+        response = self.client.post(url, {"action": "reject"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Event.Status.REJECTED)
+        self.assertEqual(list(response.wsgi_request._messages), [])
+
+        event.status = Event.Status.NEEDS_REVIEW
+        event.save(update_fields=["status"])
+        response = self.client.post(url, {
+            "action": "approve", "save_copy": "1",
+            prefix + "editorial_title": "x" * 301,
+        }, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("error", response.json())
+        event.refresh_from_db()
+        self.assertEqual(event.status, Event.Status.NEEDS_REVIEW)
+
     def test_staff_can_load_dashboard(self):
         make_region()
         User.objects.create_superuser("admin", "admin@example.com", "pass12345")
         self.client.login(username="admin", password="pass12345")
-        for url in ("/admin-dashboard/", "/admin-dashboard/sources/", "/admin-dashboard/events/", "/admin-dashboard/copy-desk/",
+        self.assertRedirects(self.client.get("/admin-dashboard/"), "/admin-dashboard/events/")
+        for url in ("/admin-dashboard/sources/", "/admin-dashboard/events/",
                     "/admin-dashboard/digests/", "/admin-dashboard/subscribers/", "/admin-dashboard/import-runs/"):
             self.assertEqual(self.client.get(url).status_code, 200, url)
+        self.assertRedirects(self.client.get("/admin-dashboard/copy-desk/"),
+                             "/admin-dashboard/events/?status=approved&filter=this_weekend")
 
     def test_sources_show_attempt_trigger_and_recovery(self):
         region = make_region()
@@ -1516,7 +1796,7 @@ class AIShorteningTests(TestCase):
             "Join us for an incredible full day of festivities..."
         )
 
-    def test_copy_desk_renders_source_and_ai_review_control(self):
+    def test_focused_event_renders_source_and_ai_review_control(self):
         region = make_region()
         event = Event.objects.create(
             region=region,
@@ -1528,7 +1808,7 @@ class AIShorteningTests(TestCase):
         )
         self.client.login(username="ai-editor", password="pass12345")
 
-        response = self.client.get(f"/admin-dashboard/copy-desk/?event={event.pk}")
+        response = self.client.get(f"/admin-dashboard/events/?event={event.pk}")
 
         self.assertContains(response, "Shorten with AI")
         self.assertContains(response, f'data-source="#id_event-{event.pk}-editorial_description"')
@@ -1538,13 +1818,13 @@ class AIShorteningTests(TestCase):
         self.assertContains(response, "A much longer source description.")
         self.assertContains(response, "Newsletter copy")
         self.assertContains(response, f'/admin-dashboard/events/{event.pk}/')
-        self.assertContains(response, "View full event")
+        self.assertContains(response, "Details")
         self.assertContains(response, "data-ai-scope")
         self.assertContains(response, 'button.closest("[data-ai-scope]")')
 
         event.description = ""
         event.save()
-        response = self.client.get(f"/admin-dashboard/copy-desk/?event={event.pk}")
+        response = self.client.get(f"/admin-dashboard/events/?event={event.pk}")
         self.assertContains(response, "No source description.")
         self.assertNotContains(response, '<span class="js-ai-source">')
 
@@ -1697,7 +1977,10 @@ class ManualEventTests(TestCase):
         self.assertFalse(Event.objects.exists())
 
     def test_form_and_entry_point(self):
-        self.assertContains(self.client.get(self.url), "Create event")
+        form_page = self.client.get(self.url)
+        self.assertContains(form_page, "Create event")
+        self.assertContains(form_page, "More details")
+        self.assertContains(form_page, 'name="categories"')
         self.assertContains(self.client.get("/admin-dashboard/events/"), self.url)
         self.assertFalse(Event.objects.exists())
 
@@ -1731,7 +2014,7 @@ class QuickEventTests(TestCase):
         self.assertContains(response, "Shorten with AI")
         self.assertContains(response, 'data-source="#id_editorial_description"')
         self.assertContains(response, 'data-target="#id_editorial_description"')
-        self.assertContains(self.client.get("/admin-dashboard/events/"), "Add Quick Event")
+        self.assertNotContains(self.client.get("/admin-dashboard/events/"), "Add Quick Event")
 
     def test_creates_regular_approved_event_from_copy(self):
         response = self.client.post(self.url, self.data)
@@ -1749,6 +2032,11 @@ class QuickEventTests(TestCase):
         self.assertEqual(event.editorial_time, "Saturday, 6-8pm")
         self.assertEqual(event.source_url, self.data["source_url"])
         self.assertContains(self.client.get(response.url), "Saturday, 6-8pm")
+
+    def test_create_and_add_another_returns_to_quick_form(self):
+        response = self.client.post(self.url, {**self.data, "after_create": "another"})
+        self.assertRedirects(response, self.url)
+        self.assertEqual(Event.objects.count(), 1)
 
     def test_required_fields_and_staff_access(self):
         response = self.client.post(self.url, {**self.data, "editorial_title": ""})

@@ -107,7 +107,7 @@ class EventTimeIntegrationTests(TestCase):
         self.assertEqual(self.event.display_time, '10:30-11:30am')
         for url in [f'/admin-dashboard/events/{self.event.pk}/',
                     '/admin-dashboard/events/?filter=&status=',
-                    f'/admin-dashboard/copy-desk/?event={self.event.pk}']:
+                    f'/admin-dashboard/events/?event={self.event.pk}']:
             self.assertContains(self.client.get(url), '10:30-11:30am')
         copied = self.client.get('/admin-dashboard/events/new/quick/choices/', {'week': '2030-07-12'}).json()
         self.assertEqual(copied['events'][0]['fields']['editorial_time'], '10:30-11:30am')
@@ -115,13 +115,13 @@ class EventTimeIntegrationTests(TestCase):
         self.assertIn('10:30-11:30am', html)
         self.assertIn('10:30-11:30am', text)
 
-    def test_copy_desk_save_returns_the_formatted_value(self):
-        response = self.client.post('/admin-dashboard/copy-desk/', {
-            'event_id': self.event.pk,
+    def test_event_editor_save_formats_the_time(self):
+        response = self.client.post(f'/admin-dashboard/events/{self.event.pk}/action/', {
+            'action': 'save_copy', 'save_copy': '1',
             f'event-{self.event.pk}-editorial_time': '10:30 AM to 5:00 PM',
         }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['editorial_time'], '10:30am-5pm')
+        self.assertEqual(response.json()['status'], self.event.status)
         self.event.refresh_from_db()
         self.assertEqual(self.event.editorial_time, '10:30am-5pm')
 

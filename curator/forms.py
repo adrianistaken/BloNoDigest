@@ -71,6 +71,41 @@ class EventCopyForm(forms.ModelForm):
         }
 
 
+class ReviewEventCopyForm(EventCopyForm):
+    """Show source copy in the review editor without freezing unchanged imports."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        event = self.instance
+        source_values = {
+            "editorial_title": event.canonical_title,
+            "editorial_time": event.source_time_display,
+            "editorial_location": ", ".join(part for part in (event.venue_name, event.city) if part) or event.address_line,
+            "editorial_price": event.price_text,
+            "editorial_description": event.description,
+        }
+        self.source_initial = {}
+        for field_name, source_value in source_values.items():
+            if getattr(event, field_name):
+                continue
+            value = (source_value or "").strip()
+            field = self.fields[field_name]
+            if field.max_length and len(value) > field.max_length:
+                # Imported fields can be longer than editorial fields. Show the
+                # full source text; an unchanged submission becomes a fallback.
+                field.max_length = len(value)
+                field.widget.attrs["maxlength"] = len(value)
+            self.initial[field_name] = value
+            self.source_initial[field_name] = value
+
+    def clean(self):
+        cleaned = super().clean()
+        for field_name, source_value in self.source_initial.items():
+            if cleaned.get(field_name) == source_value:
+                cleaned[field_name] = ""
+        return cleaned
+
+
 class ManualEventForm(EventForm):
     start_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     start_time = forms.TimeField(

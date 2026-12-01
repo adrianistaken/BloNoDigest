@@ -3,11 +3,10 @@
 {% block title %}Import runs — Digest Admin{% endblock %}
 
 {% block content %}
-<h1 class="text-2xl font-bold">Import runs</h1>
-<p class="text-sm text-slate-500 mt-1">One row per fetch attempt, per source. Hover a <span class="underline decoration-dotted">dotted</span> column name for what it means. Found = Created + Updated + Rejected.</p>
+<div class="dash-heading"><div><p class="dash-kicker">Sources</p><h1>Import history</h1><p class="dash-subtitle">One row per fetch attempt, per source. Found = Created + Updated + Rejected.</p></div><a href="{% url 'dashboard:sources' %}" class="dash-button secondary">Back to sources</a></div>
 
-<div class="bg-white rounded shadow mt-4 overflow-x-auto">
-  <table class="w-full text-sm">
+<div class="dash-panel dash-table-wrap mt-5">
+  <table class="dash-table">
     <thead class="bg-slate-50 text-left text-slate-500">
       <tr>
         <th class="px-4 py-2">Source</th>

@@ -1,0 +1,6 @@
+<div class="manual-field{% if field.name == 'description' or field.name == 'categories' or field.name == 'editorial_notes' %} manual-field-wide{% endif %}">
+  <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="quick-required">*</span>{% endif %}</label>
+  {{ field }}
+  {% if field.name == 'start_time' %}<p class="manual-field-hint">Leave blank if unknown.</p>{% endif %}
+  {% if field.errors %}<p class="manual-field-error">{{ field.errors.0 }}</p>{% endif %}
+</div>

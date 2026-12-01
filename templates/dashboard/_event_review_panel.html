@@ -1,0 +1,45 @@
+<div class="event-inspector-head">
+  <div><p class="dash-kicker">Selected event</p><h2>{{ event.canonical_title }}</h2><p>{{ event.starts_at|date:"l, F j" }}</p></div>
+  <span class="event-state state-{{ event.status }}">{{ event.get_status_display }}</span>
+</div>
+<div class="event-inspector-body" data-ai-scope>
+  {% if event.duplicate_of %}<div class="event-alert">Possible duplicate of <a href="{% url 'dashboard:event_detail' event.duplicate_of.pk %}">{{ event.duplicate_of.canonical_title }}</a>.</div>{% endif %}
+
+  <div class="event-editor-layout">
+    <section class="event-imported" aria-label="Imported source details">
+      <div class="event-source-head"><h3>From the source</h3><div class="event-source-links">{% if event.source_url %}<a href="{{ event.source_url }}" target="_blank" rel="noopener">Open source ↗</a>{% endif %}<a href="{% url 'dashboard:event_detail' event.pk %}">Details</a></div></div>
+      <p class="event-source-name">{{ event.primary_source.name|default:"Added manually" }}</p>
+      <dl class="event-source-fields">
+        <div><dt>Title</dt><dd>{{ event.canonical_title }}</dd></div>
+        <div><dt>Time</dt><dd>{{ event.source_time_display|default:"Time not listed" }}</dd></div>
+        <div><dt>Location</dt><dd>{{ event.location_display }}</dd></div>
+        <div><dt>Price</dt><dd>{{ event.price_text|default:"Price not listed" }}</dd></div>
+        <div><dt>Description</dt><dd>{% if event.description %}<span class="js-ai-source">{{ event.description }}</span>{% else %}<span class="event-preview-empty">No source description.</span>{% endif %}</dd></div>
+      </dl>
+    </section>
+
+    <form method="post" action="{% url 'dashboard:event_action' event.pk %}" class="event-review-form" data-event-action>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{% url 'dashboard:events' %}">
+      <input type="hidden" name="save_copy" value="1">
+      <h3>Newsletter copy</h3>
+      <p class="event-form-hint">These fields start with the source copy. Edit what you want, or clear a field to use the source again. Enter <strong>-</strong> for time or price to hide it.</p>
+      <div class="event-copy-fields">
+        <label class="wide">Title{{ copy_form.editorial_title }}</label>
+        <label>Time{{ copy_form.editorial_time }}</label>
+        <label>Location{{ copy_form.editorial_location }}</label>
+        <label>Price{{ copy_form.editorial_price }}</label>
+        <label class="wide">Description{{ copy_form.editorial_description }}</label>
+      </div>
+      <div class="event-action-row">
+        <button type="button" class="dash-button secondary js-ai-shorten" data-target="#{{ copy_form.editorial_description.id_for_label }}" data-source="#{{ copy_form.editorial_description.id_for_label }}" data-fallback-source=".js-ai-source" data-success-message="Draft ready. Review it, then save."><span aria-hidden="true">✦</span> <span class="js-ai-label">Shorten with AI</span></button>
+        <button class="dash-button {% if event.status != 'approved' %}secondary{% endif %}" type="submit" name="action" value="save_copy">Save copy</button>
+        {% if event.status != 'approved' %}<button class="dash-button event-approve-button" type="submit" name="action" value="approve">Approve &amp; save</button>{% endif %}
+        <button class="dash-button event-reject-button" type="submit" name="action" value="reject" formnovalidate>Reject</button>
+        <button class="dash-button secondary" type="submit" name="action" value="mark_duplicate" formnovalidate>Duplicate</button>
+      </div>
+      <div class="js-ai-status event-ai-status hidden" role="status" aria-live="polite"></div>
+      <p class="event-action-status" data-action-status role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</div>

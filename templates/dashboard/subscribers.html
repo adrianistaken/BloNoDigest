@@ -1,49 +1,16 @@
 {% extends "dashboard/base.html" %}
-
-{% block title %}Subscribers — Digest Admin{% endblock %}
-
+{% block title %}Subscribers — BN Digest Admin{% endblock %}
 {% block content %}
-<h1 class="text-2xl font-bold">Subscribers</h1>
+<div class="dash-heading"><div><p class="dash-kicker">Audience</p><h1>Subscribers</h1><p class="dash-subtitle">A clear view of who is receiving the digest.</p></div></div>
 
-<form method="post" class="bg-white rounded shadow p-4 mt-5 flex flex-wrap items-end gap-3">
-  {% csrf_token %}
-  <label class="text-sm font-medium text-slate-700">Send a test welcome email
-    <input type="email" name="test_email" placeholder="{{ request.user.email|default:'Admin email' }}" class="block mt-1 border rounded px-3 py-2 text-sm font-normal" aria-describedby="welcome-test-help">
-  </label>
-  <button type="submit" class="bg-slate-800 text-white text-sm px-4 py-2 rounded hover:bg-slate-700">Send test welcome email</button>
-  <p id="welcome-test-help" class="w-full text-xs text-slate-500">Leave the address blank to send to your admin email. The unsubscribe link in a test email opens a preview notice and does not change any subscription.</p>
-</form>
-
-<div class="grid sm:grid-cols-3 gap-4 mt-5">
-  <div class="bg-white rounded shadow p-4"><p class="text-3xl font-bold text-green-700">{{ counts.active }}</p><p class="text-sm text-slate-500">active</p></div>
-  <div class="bg-white rounded shadow p-4"><p class="text-3xl font-bold text-slate-400">{{ counts.unsubscribed }}</p><p class="text-sm text-slate-500">unsubscribed</p></div>
-  <div class="bg-white rounded shadow p-4"><p class="text-3xl font-bold">{{ counts.total }}</p><p class="text-sm text-slate-500">all time</p></div>
+<div class="dash-stat-row" aria-label="Subscriber totals">
+  <div class="dash-stat"><strong>{{ counts.active }}</strong><span>Active subscribers</span></div>
+  <div class="dash-stat"><strong>{{ counts.unsubscribed }}</strong><span>Unsubscribed</span></div>
+  <div class="dash-stat"><strong>{{ counts.total }}</strong><span>All time</span></div>
 </div>
 
-<div class="bg-white rounded shadow mt-5 overflow-x-auto">
-  <table class="w-full text-sm">
-    <thead class="bg-slate-50 text-left text-slate-500">
-      <tr>
-        <th class="px-4 py-2">Email</th>
-        <th class="px-4 py-2">Status</th>
-        <th class="px-4 py-2">Signed up</th>
-        <th class="px-4 py-2">Source</th>
-        <th class="px-4 py-2">Last email</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-slate-100">
-      {% for subscriber in recent %}
-      <tr>
-        <td class="px-4 py-2 font-medium">{{ subscriber.email }}</td>
-        <td class="px-4 py-2">{% if subscriber.status == 'active' %}<span class="text-green-700">active</span>{% else %}<span class="text-slate-400">{{ subscriber.status }}</span>{% endif %}</td>
-        <td class="px-4 py-2 text-slate-500">{{ subscriber.subscribed_at }}</td>
-        <td class="px-4 py-2 text-slate-500">{{ subscriber.source|default:"—" }}</td>
-        <td class="px-4 py-2 text-slate-500">{{ subscriber.last_email_sent_at|default:"—" }}</td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">No subscribers yet.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="subscriber-layout">
+  <section class="dash-panel subscriber-list"><div class="dash-panel-title">Recent subscribers</div><div class="dash-table-wrap"><table class="dash-table"><thead><tr><th>Email</th><th>Status</th><th>Signed up</th><th>Source</th><th>Last email</th></tr></thead><tbody>{% for subscriber in recent %}<tr><td class="subscriber-email">{{ subscriber.email }}</td><td><span class="subscriber-state {% if subscriber.status == 'active' %}active{% endif %}">{{ subscriber.get_status_display }}</span></td><td>{{ subscriber.subscribed_at|date:"M j, Y" }}</td><td>{{ subscriber.source|default:"—" }}</td><td>{{ subscriber.last_email_sent_at|date:"M j, Y"|default:"—" }}</td></tr>{% empty %}<tr><td colspan="5" class="subscriber-empty">No subscribers yet.</td></tr>{% endfor %}</tbody></table></div></section>
+  <aside class="dash-panel subscriber-test"><div class="dash-panel-title">Welcome email</div><div class="subscriber-test-body"><p>Send yourself a test of the welcome email.</p><form method="post">{% csrf_token %}<label for="test-email" class="dash-field-label">Test address</label><input id="test-email" type="email" name="test_email" placeholder="{{ request.user.email|default:'Admin email' }}" aria-describedby="welcome-test-help"><button type="submit" class="dash-button">Send test</button></form><p id="welcome-test-help" class="subscriber-help">Leave the address blank to use your admin email. Test links show a preview and do not change a subscription.</p></div></aside>
 </div>
 {% endblock %}

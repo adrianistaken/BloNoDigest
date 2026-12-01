@@ -3,16 +3,13 @@
 {% block title %}Digests — Digest Admin{% endblock %}
 
 {% block content %}
-<div class="flex items-center justify-between">
-  <h1 class="text-2xl font-bold">Digest issues</h1>
-  <form method="post">
-    {% csrf_token %}
-    <button class="bg-slate-900 text-white text-sm px-4 py-2 rounded hover:bg-slate-700">Generate draft for upcoming weekend</button>
-  </form>
-</div>
+<div class="dash-heading"><div><p class="dash-kicker">Newsletter production</p><h1>Drafts</h1><p class="dash-subtitle">Build the issue from approved events, then send yourself a test.</p></div><form method="post">{% csrf_token %}<button class="dash-button {% if current_draft %}secondary{% endif %}">{% if current_draft %}Create separate draft{% else %}Generate draft for upcoming weekend{% endif %}</button></form></div>
 
-<div class="bg-white rounded shadow mt-4 overflow-x-auto">
-  <table class="w-full text-sm">
+{% if current_draft %}<section class="current-draft dash-panel"><div><p class="dash-kicker">This weekend's draft</p><h2>{{ current_draft.title }}</h2><p>{{ current_draft.digest_events.count }} events · Generated {{ current_draft.generated_at|date:"M j, g:i a" }}</p></div><a href="{% url 'dashboard:digest_detail' current_draft.pk %}" class="dash-button">Continue editing →</a></section>{% endif %}
+<p class="dash-note mt-5">Event and copy edits appear automatically in unsent drafts. Open a draft to bring newly approved events into it without losing your arrangement.</p>
+
+<div class="dash-panel dash-table-wrap mt-5">
+  <table class="dash-table">
     <thead class="bg-slate-50 text-left text-slate-500">
       <tr>
         <th class="px-4 py-2">Title</th>

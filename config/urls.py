@@ -15,6 +15,7 @@ dashboard_patterns = (
         path("events/new/quick/choices/", dashboard_views.quick_event_choices, name="quick_event_choices"),
         path("copy-desk/", dashboard_views.copy_desk, name="copy_desk"),
         path("events/<int:event_id>/", dashboard_views.event_detail, name="event_detail"),
+        path("events/<int:event_id>/panel/", dashboard_views.event_review_panel, name="event_review_panel"),
         path("events/<int:event_id>/action/", dashboard_views.event_action, name="event_action"),
         path("ai/quick-event/", dashboard_views.quick_event_draft, name="quick_event_draft"),
         path("ai/shorten-description/", dashboard_views.shorten_description, name="shorten_description"),

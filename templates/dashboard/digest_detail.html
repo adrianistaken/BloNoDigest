@@ -3,45 +3,27 @@
 {% block title %}{{ issue.title }} — Digest Admin{% endblock %}
 
 {% block content %}
-<div class="flex flex-wrap items-center justify-between gap-3">
-  <div>
-    <h1 class="text-2xl font-bold">{{ issue.title }}</h1>
-    <p class="text-sm text-slate-500">{{ issue.target_start_date }} – {{ issue.target_end_date }} · status: <b>{{ issue.status }}</b>{% if issue.sent_at %} · sent {{ issue.sent_at }}{% endif %}</p>
-  </div>
-  <div class="flex flex-wrap gap-2 items-center">
+<div class="digest-page">
+<div class="dash-heading"><div><p class="dash-kicker">Newsletter draft · {{ issue.target_start_date|date:"M j" }}–{{ issue.target_end_date|date:"M j" }}</p><h1>{{ issue.title }}</h1><p class="dash-subtitle">{{ issue.get_status_display }}{% if issue.sent_at %} · Sent {{ issue.sent_at }}{% endif %}</p></div><a href="{% url 'dashboard:digests' %}" class="dash-button secondary">All drafts</a></div>
+
+{% if issue.status == 'draft' %}
+<div class="digest-workflow-bar">
+  <div><strong>Event and copy edits appear in this preview automatically.</strong>{% if sync_additions or sync_removals %}<span>{{ sync_additions|length }} newly approved event{{ sync_additions|length|pluralize }} to add · {{ sync_removals|length }} no longer eligible to remove.</span><details class="digest-change-list"><summary>Review event changes</summary><ul>{% for event in sync_additions %}<li>Add: {{ event.canonical_title }}</li>{% endfor %}{% for entry in sync_removals %}<li>Remove: {{ entry.event.canonical_title }}</li>{% endfor %}</ul></details>{% else %}<span>This draft includes the current approved event roster.</span>{% endif %}</div>
+  {% if sync_additions or sync_removals %}<form method="post" onsubmit="return confirm('Update this draft from approved events? Your event order, sections, and issue edits will be kept.')">{% csrf_token %}<button class="dash-button" name="action" value="sync_events">Update draft from events</button></form>{% endif %}
+</div>
+{% endif %}
+
+<div class="digest-send-bar">
+  <form method="post" class="dash-actions">{% csrf_token %}<input type="email" name="test_email" aria-label="Test email address" placeholder="Your admin email" class="border rounded px-2 py-1.5 text-sm"><button name="action" value="send_test" class="dash-button secondary">Send test</button></form>
+  {% if issue.status != 'sent' %}<form method="post" onsubmit="return confirm('Send this digest to {{ active_subscriber_count }} active subscribers?')">{% csrf_token %}<button name="action" value="send_final" class="dash-button">Send to {{ active_subscriber_count }} subscribers</button></form>{% endif %}
+  <details class="digest-more"><summary>More actions</summary><div class="digest-more-content">
     {% include "dashboard/_digest_actions.html" %}
-    <form method="post" class="flex gap-2 items-center">
-      {% csrf_token %}
-      <input type="email" name="test_email" placeholder="test @ (default: admin)" class="border rounded px-2 py-1.5 text-sm">
-      <button name="action" value="send_test" class="bg-slate-200 text-sm px-4 py-2 rounded hover:bg-slate-300">Send test</button>
-    </form>
-    <form method="post" class="flex gap-2 items-center" onsubmit="return confirm('Send this real digest to this one active subscriber?')">
-      {% csrf_token %}
-      <input type="email" name="recipient_email" required placeholder="Subscriber email" aria-label="Subscriber email" class="border rounded px-2 py-1.5 text-sm">
-      <button name="action" value="send_one" class="bg-green-700 text-white text-sm px-4 py-2 rounded hover:bg-green-800">Send to one subscriber</button>
-    </form>
-    {% if issue.status != 'sent' %}
-    <form method="post" onsubmit="return confirm('Send this digest to {{ active_subscriber_count }} active subscribers?')">
-      {% csrf_token %}
-      <button name="action" value="send_final" class="bg-green-700 text-white text-sm px-4 py-2 rounded hover:bg-green-800">Send to {{ active_subscriber_count }} subscribers</button>
-    </form>
-    {% else %}
-    {% if failed_subscriber_count %}
-    <form method="post" onsubmit="return confirm('Retry this digest for {{ failed_subscriber_count }} active subscribers whose delivery failed? Subscribers with a successful delivery will be skipped.')">
-      {% csrf_token %}
-      <button name="action" value="retry_failed" class="bg-green-700 text-white text-sm px-4 py-2 rounded hover:bg-green-800">Retry failed sends ({{ failed_subscriber_count }})</button>
-    </form>
-    {% endif %}
-    <a href="{{ issue.public_path }}" target="_blank" class="text-sm text-blue-700 hover:underline">Public page ↗</a>
-    <form method="post" onsubmit="return confirm('Re-render this issue\'s public page in the CURRENT design? Its frozen historical look will be replaced.')">
-      {% csrf_token %}
-      <button name="action" value="refresh_snapshot" class="bg-slate-200 text-sm px-4 py-2 rounded hover:bg-slate-300" title="Use after a template bug fix — replaces the frozen snapshot with a fresh render">Re-render public page</button>
-    </form>
-    {% endif %}
-  </div>
+    <form method="post" class="dash-actions" onsubmit="return confirm('Send this real digest to this one active subscriber?')">{% csrf_token %}<input type="email" name="recipient_email" required placeholder="Subscriber email" aria-label="Subscriber email" class="border rounded px-2 py-1.5 text-sm"><button name="action" value="send_one" class="dash-button secondary">Send to one subscriber</button></form>
+    {% if issue.status == 'sent' %}{% if failed_subscriber_count %}<form method="post" onsubmit="return confirm('Retry this digest for {{ failed_subscriber_count }} active subscribers whose delivery failed?')">{% csrf_token %}<button name="action" value="retry_failed" class="dash-button secondary">Retry failed sends ({{ failed_subscriber_count }})</button></form>{% endif %}<a href="{{ issue.public_path }}" target="_blank" rel="noopener">Public page ↗</a><form method="post" onsubmit="return confirm('Re-render this issue\'s public page in the current design? Its historical look will be replaced.')">{% csrf_token %}<button name="action" value="refresh_snapshot" class="dash-button secondary">Re-render public page</button></form>{% endif %}
+  </div></details>
 </div>
 
-<form method="post" class="bg-white rounded shadow p-4 mt-4 grid gap-3">
+<form method="post" class="digest-meta-form bg-white rounded shadow p-4 mt-4 grid gap-3">
   {% csrf_token %}
   <label class="text-sm font-bold text-slate-600">Subject line
     <input name="subject_line" value="{{ issue.subject_line }}" class="mt-1 w-full border rounded px-2 py-1.5 font-normal">
@@ -85,7 +67,7 @@
   <div><button name="action" value="update_meta" class="bg-slate-900 text-white text-sm px-4 py-2 rounded hover:bg-slate-700">Save details</button></div>
 </form>
 
-<div class="grid lg:grid-cols-2 gap-5 mt-5 items-start">
+<div class="digest-builder-layout grid lg:grid-cols-2 gap-5 mt-5 items-start">
   <!-- Builder: mirrors the email — day-by-day spine, then your sections -->
   <div class="space-y-5" id="builder-panel">
     <!-- Ad-hoc sections: create what this week's events deserve -->
@@ -205,6 +187,7 @@
     </p>
     <iframe id="preview-frame" src="{% url 'dashboard:digest_preview' issue.pk %}" class="w-full bg-white" style="height: 80vh" title="Digest email preview"></iframe>
   </div>
+</div>
 </div>
 <style>
   details[open] > summary .details-chevron { transform: rotate(90deg); }

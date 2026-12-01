@@ -1,113 +1,228 @@
 {% extends "dashboard/base.html" %}
-
-{% block title %}Events — Digest Admin{% endblock %}
+{% block title %}Events — BN Digest Admin{% endblock %}
 
 {% block content %}
-<div class="flex items-center justify-between gap-3">
-  <h1 class="text-2xl font-bold">Events</h1>
-  <div class="flex flex-wrap gap-2">
-    <a href="{% url 'dashboard:event_create' %}" class="bg-slate-900 text-white px-4 py-2 rounded hover:bg-slate-700">Add event</a>
-    <a href="{% url 'dashboard:quick_event_create' %}" class="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700">Add Quick Event</a>
+<div class="dash-heading">
+  <div><h1>Events</h1><p class="dash-subtitle">Review what came in from your sources, then add anything they missed.</p></div>
+  <div class="dash-actions">{% if focused_event %}<a href="{% url 'dashboard:events' %}?status=&amp;filter=" class="dash-button quiet">All events</a>{% endif %}<a href="{% url 'dashboard:event_create' %}" class="dash-button">Add event</a></div>
+</div>
+
+<form method="get" class="event-filters" id="event-filters">
+  <input type="hidden" name="status" value="{{ current.status }}">
+  <div class="dash-tabs" aria-label="Event status">
+    <button type="submit" name="status" value="needs_review" class="dash-tab {% if current.status == 'needs_review' %}active{% endif %}">Needs review</button>
+    <button type="submit" name="status" value="approved" class="dash-tab {% if current.status == 'approved' %}active{% endif %}">Approved</button>
+    <button type="submit" name="status" value="rejected" class="dash-tab {% if current.status == 'rejected' %}active{% endif %}">Rejected</button>
+    <button type="submit" name="status" value="" class="dash-tab {% if not current.status %}active{% endif %}">All</button>
   </div>
-</div>
-
-<form method="get" class="bg-white rounded shadow p-4 mt-4 flex flex-wrap gap-3 items-end text-sm">
-  <label class="block">
-    <span class="text-slate-500">Status</span>
-    <select name="status" class="block border rounded px-2 py-1.5 mt-1">
-      <option value="">all</option>
-      {% for value, label in statuses %}
-        <option value="{{ value }}" {% if current.status == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label class="block">
-    <span class="text-slate-500">Quick filter</span>
-    <select name="filter" class="block border rounded px-2 py-1.5 mt-1">
-      <option value="">none</option>
-      <option value="upcoming" {% if current.filter == 'upcoming' %}selected{% endif %}>upcoming</option>
-      <option value="this_weekend" {% if current.filter == 'this_weekend' %}selected{% endif %}>this weekend</option>
-      <option value="next_week" {% if current.filter == 'next_week' %}selected{% endif %}>next week</option>
-      <option value="duplicates" {% if current.filter == 'duplicates' %}selected{% endif %}>duplicates</option>
-      <option value="missing_location" {% if current.filter == 'missing_location' %}selected{% endif %}>missing location</option>
-      <option value="missing_time" {% if current.filter == 'missing_time' %}selected{% endif %}>missing time</option>
-    </select>
-  </label>
-  <label class="block">
-    <span class="text-slate-500">Source</span>
-    <select name="source" class="block border rounded px-2 py-1.5 mt-1">
-      <option value="">all</option>
-      {% for source in sources %}
-        <option value="{{ source.slug }}" {% if current.source == source.slug %}selected{% endif %}>{{ source.name }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <button class="bg-slate-900 text-white px-4 py-2 rounded">Filter</button>
-  <a href="{% url 'dashboard:events' %}" class="text-slate-500 underline">reset</a>
+  <div class="event-filter-controls">
+    <label><span class="dash-field-label">Date range</span><select name="filter" aria-label="Date range"><option value="this_weekend" {% if current.filter == 'this_weekend' %}selected{% endif %}>This weekend</option><option value="next_week" {% if current.filter == 'next_week' %}selected{% endif %}>Next week</option><option value="upcoming" {% if current.filter == 'upcoming' %}selected{% endif %}>All upcoming</option><option value="" {% if not current.filter %}selected{% endif %}>All dates</option><option value="duplicates" {% if current.filter == 'duplicates' %}selected{% endif %}>Duplicates</option><option value="missing_location" {% if current.filter == 'missing_location' %}selected{% endif %}>Missing location</option><option value="missing_time" {% if current.filter == 'missing_time' %}selected{% endif %}>Missing time</option></select></label>
+    <label class="event-search"><span class="dash-field-label">Search</span><input type="search" name="q" value="{{ current.q }}" placeholder="Title, venue, source…"></label>
+    <button class="dash-button secondary" type="submit">Apply</button>
+  </div>
 </form>
+<p class="event-filter-status" id="event-filter-status" role="status" aria-live="polite"></p>
 
-<p class="mt-3 text-sm text-slate-500"><span class="font-bold text-slate-700">{{ result_count }}</span> event{{ result_count|pluralize }} match{{ result_count|pluralize:"es," }} · click a column to sort</p>
+<div class="event-queue-meta"><span><strong id="event-count">{{ result_count }}</strong> event{{ result_count|pluralize }} in this view</span><div>Sort: <a href="{{ sort_columns.when.url }}">date {{ sort_columns.when.arrow }}</a> <a href="{{ sort_columns.score.url }}">score {{ sort_columns.score.arrow }}</a> <a href="{{ sort_columns.title.url }}">title {{ sort_columns.title.arrow }}</a></div></div>
 
-<div class="bg-white rounded shadow mt-2 overflow-x-auto">
-  <table class="w-full text-sm">
-    <thead class="bg-slate-50 text-left text-slate-500">
-      <tr>
-        <th class="px-4 py-2"><a href="{{ sort_columns.title.url }}" class="hover:text-slate-900 hover:underline">Event {{ sort_columns.title.arrow }}</a></th>
-        <th class="px-4 py-2"><a href="{{ sort_columns.when.url }}" class="hover:text-slate-900 hover:underline">When {{ sort_columns.when.arrow }}</a></th>
-        <th class="px-4 py-2"><a href="{{ sort_columns.where.url }}" class="hover:text-slate-900 hover:underline">Where {{ sort_columns.where.arrow }}</a></th>
-        <th class="px-4 py-2"><a href="{{ sort_columns.source.url }}" class="hover:text-slate-900 hover:underline">Source {{ sort_columns.source.arrow }}</a></th>
-        <th class="px-4 py-2">Cats</th>
-        <th class="px-4 py-2"><a href="{{ sort_columns.score.url }}" class="hover:text-slate-900 hover:underline">Score {{ sort_columns.score.arrow }}</a></th>
-        <th class="px-4 py-2"><a href="{{ sort_columns.status.url }}" class="hover:text-slate-900 hover:underline">Status {{ sort_columns.status.arrow }}</a></th>
-        <th class="px-4 py-2">Warnings</th>
-        <th class="px-4 py-2">Actions</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-slate-100">
-      {% for event in page %}
-      <tr class="{% if event.duplicate_of %}bg-amber-50{% endif %}">
-        <td class="px-4 py-2 max-w-xs">
-          <a href="{% url 'dashboard:event_detail' event.pk %}" class="font-medium text-blue-700 hover:underline">{{ event.canonical_title|truncatechars:70 }}</a>
-          {% if event.duplicate_of %}
-            <p class="text-xs text-amber-700 font-bold">possible dup of <a class="underline" href="{% url 'dashboard:event_detail' event.duplicate_of.pk %}">#{{ event.duplicate_of.pk }}</a></p>
-          {% endif %}
-        </td>
-        <td class="px-4 py-2 whitespace-nowrap">{{ event.starts_at|date:"D M j" }}{% if event.display_time %} {{ event.display_time }}{% endif %}</td>
-        <td class="px-4 py-2">{{ event.location_display|truncatechars:35 }}</td>
-        <td class="px-4 py-2 text-slate-500">{{ event.primary_source.name|default:"Manual"|truncatechars:25 }}</td>
-        <td class="px-4 py-2 text-xs text-slate-500">{{ event.categories|join:", " }}</td>
-        <td class="px-4 py-2 font-mono">{{ event.quality_score }}</td>
-        <td class="px-4 py-2">
-          {% if event.status == 'approved' %}<span class="text-green-700 font-bold">approved</span>
-          {% elif event.status == 'rejected' %}<span class="text-red-700">rejected</span>
-          {% elif event.status == 'needs_review' %}<span class="text-amber-600 font-bold">review</span>
-          {% else %}<span class="text-slate-500">{{ event.status }}</span>{% endif %}
-        </td>
-        <td class="px-4 py-2 text-xs text-red-600">{{ event.missing_data_warnings|join:", " }}</td>
-        <td class="px-4 py-2">
-          <div class="flex gap-1">
-            <form method="post" action="{% url 'dashboard:event_action' event.pk %}">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button name="action" value="approve" class="text-xs bg-green-100 hover:bg-green-200 text-green-800 px-2 py-1 rounded">✓</button>
-              <button name="action" value="reject" class="text-xs bg-red-100 hover:bg-red-200 text-red-800 px-2 py-1 rounded">✗</button>
-            </form>
-            {% if event.source_url %}<a href="{{ event.source_url }}" target="_blank" rel="noopener" class="text-xs bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded">src</a>{% endif %}
-          </div>
-        </td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="9" class="px-4 py-6 text-center text-slate-500">No events match.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="event-workspace">
+  <section class="dash-panel event-list" aria-label="Event queue">
+    <div class="dash-panel-title">{% if current.status == 'needs_review' %}From your sources{% else %}Events{% endif %}</div>
+    <div id="event-rows">
+    {% for event in page %}
+      <button type="button" class="event-row {% if selected_event.pk == event.pk %}selected{% endif %}" data-event-id="{{ event.pk }}" data-panel-url="{% url 'dashboard:event_review_panel' event.pk %}" aria-pressed="{% if selected_event.pk == event.pk %}true{% else %}false{% endif %}">
+        <span class="event-date"><strong>{{ event.starts_at|date:"D" }}</strong><span>{{ event.starts_at|date:"d" }}</span></span>
+        <span class="event-row-main"><strong>{{ event.canonical_title }}</strong><span>{{ event.display_time|default:"Time TBD" }} · {{ event.location_display|default:"Location TBD" }}</span><small>{{ event.primary_source.name|default:"Added manually" }}</small></span>
+        {% if event.duplicate_of %}<span class="event-warning">Duplicate</span>{% elif event.missing_data_warnings %}<span class="event-warning">{{ event.missing_data_warnings.0 }}</span>{% endif %}
+      </button>
+    {% empty %}<div class="event-empty">No events match. Try a different date range or status, or <a href="{% url 'dashboard:event_create' %}">add an event</a>.</div>{% endfor %}
+    </div>
+  </section>
+  <aside class="dash-panel event-inspector" id="event-inspector" aria-label="Selected event">
+    {% if selected_event %}{% include "dashboard/_event_review_panel.html" with event=selected_event copy_form=selected_copy_form %}{% else %}<div class="event-empty">Select an event to review it.</div>{% endif %}
+  </aside>
 </div>
 
-{% if page.has_other_pages %}
-<div class="mt-4 flex gap-3 text-sm">
-  {% if page.has_previous %}<a class="underline text-blue-700" href="?{{ request.GET.urlencode }}&page={{ page.previous_page_number }}">← prev</a>{% endif %}
-  <span>page {{ page.number }} of {{ page.paginator.num_pages }} ({{ page.paginator.count }} events)</span>
-  {% if page.has_next %}<a class="underline text-blue-700" href="?{{ request.GET.urlencode }}&page={{ page.next_page_number }}">next →</a>{% endif %}
+{% if page.has_other_pages %}<nav class="event-pagination" aria-label="Event pages">{% if page.has_previous %}<a href="?{{ request.GET.urlencode }}&page={{ page.previous_page_number }}">← Previous</a>{% endif %}<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?{{ request.GET.urlencode }}&page={{ page.next_page_number }}">Next →</a>{% endif %}</nav>{% endif %}
+<div class="event-review-toast" id="event-review-toast" role="status" aria-live="polite" aria-atomic="true">
+  <span class="event-review-toast-icon" data-toast-icon aria-hidden="true"></span>
+  <span class="event-review-toast-copy"><strong data-toast-heading></strong><span data-toast-title></span></span>
 </div>
-{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% include "dashboard/_ai_shortener_script.html" %}
+<script>
+(() => {
+  const rows = document.getElementById('event-rows');
+  const panel = document.getElementById('event-inspector');
+  const filters = document.getElementById('event-filters');
+  const filterStatus = document.getElementById('event-filter-status');
+  const toast = document.getElementById('event-review-toast');
+  if (!rows || !panel || !filters) return;
+  let active = rows.querySelector('.event-row.selected');
+  let saving = false;
+  let panelRequest = 0;
+  let queueRequest = 0;
+  let toastTimer;
+  function showReviewToast(action, title, wasApproved) {
+    const kind = action === 'save_copy' ? 'saved' : action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'duplicate';
+    const label = action === 'save_copy' ? 'Copy saved' : action === 'approve' ? (wasApproved ? 'Copy saved' : 'Approved')
+      : action === 'reject' ? 'Rejected' : 'Marked duplicate';
+    toast.className = `event-review-toast is-visible is-${kind}`;
+    toast.querySelector('[data-toast-icon]').textContent = kind === 'approved' || kind === 'saved' ? '✓' : kind === 'rejected' ? '×' : '≋';
+    toast.querySelector('[data-toast-heading]').textContent = label;
+    toast.querySelector('[data-toast-title]').textContent = title || '';
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 3500);
+  }
+  function setPanelReturn() {
+    const nextEvent = active?.nextElementSibling || active?.previousElementSibling;
+    const returnUrl = new URL(window.location.href);
+    if (nextEvent?.dataset.eventId) returnUrl.searchParams.set('selected', nextEvent.dataset.eventId);
+    else returnUrl.searchParams.delete('selected');
+    panel.querySelectorAll('form[data-event-action] input[name="next"]').forEach(next => {
+      next.value = returnUrl.pathname + returnUrl.search;
+    });
+  }
+  setPanelReturn();
+  async function loadQueue(url, push = true) {
+    if (saving) return;
+    const requestId = ++queueRequest;
+    ++panelRequest;
+    filters.setAttribute('aria-busy', 'true');
+    filterStatus.textContent = '';
+    try {
+      const response = await fetch(url, {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}});
+      if (!response.ok || response.redirected) throw new Error('Could not load events. Try again.');
+      const nextPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+      if (requestId !== queueRequest) return;
+      const nextFilters = nextPage.querySelector('#event-filters');
+      const nextRows = nextPage.querySelector('#event-rows');
+      const nextPanel = nextPage.querySelector('#event-inspector');
+      const nextMeta = nextPage.querySelector('.event-queue-meta');
+      if (!nextFilters || !nextRows || !nextPanel || !nextMeta) throw new Error('Could not load events. Try again.');
+      filters.innerHTML = nextFilters.innerHTML;
+      rows.innerHTML = nextRows.innerHTML;
+      panel.innerHTML = nextPanel.innerHTML;
+      document.querySelector('.event-queue-meta').innerHTML = nextMeta.innerHTML;
+      document.querySelector('.dash-heading .dash-actions').innerHTML = nextPage.querySelector('.dash-heading .dash-actions').innerHTML;
+      document.querySelector('.event-list .dash-panel-title').textContent = nextPage.querySelector('.event-list .dash-panel-title').textContent;
+      const oldPagination = document.querySelector('.event-pagination');
+      const newPagination = nextPage.querySelector('.event-pagination');
+      if (oldPagination && newPagination) oldPagination.replaceWith(newPagination);
+      else if (oldPagination) oldPagination.remove();
+      else if (newPagination) document.querySelector('.event-workspace').insertAdjacentElement('afterend', newPagination);
+      active = rows.querySelector('.event-row.selected');
+      rows.closest('.event-list').scrollTop = 0;
+      panel.scrollTop = 0;
+      if (push) window.history.pushState(null, '', new URL(url, window.location.href).href);
+      setPanelReturn();
+    } catch (error) {
+      if (requestId === queueRequest) filterStatus.textContent = error.message;
+    } finally {
+      if (requestId === queueRequest) filters.removeAttribute('aria-busy');
+    }
+  }
+  filters.addEventListener('submit', event => {
+    event.preventDefault();
+    const params = new URLSearchParams(new FormData(filters));
+    if (event.submitter?.name) params.set(event.submitter.name, event.submitter.value);
+    const url = new URL(window.location.pathname, window.location.origin);
+    url.search = params.toString();
+    loadQueue(url.href);
+  });
+  document.addEventListener('click', event => {
+    const link = event.target.closest('.event-queue-meta a, .event-pagination a');
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    loadQueue(link.href);
+  });
+  window.addEventListener('popstate', () => loadQueue(window.location.href, false));
+  async function select(row, afterAction = false) {
+    if (!row) {
+      ++panelRequest;
+      panel.innerHTML = '<div class="event-empty">You’re caught up in this view.</div>';
+      active = null;
+      const url = new URL(window.location.href);
+      url.searchParams.delete('selected');
+      window.history.replaceState(null, '', url.pathname + url.search);
+      return;
+    }
+    rows.querySelectorAll('.event-row').forEach(item => { item.classList.toggle('selected', item === row); item.setAttribute('aria-pressed', String(item === row)); });
+    active = row;
+    const selectedUrl = new URL(window.location.href);
+    selectedUrl.searchParams.set('selected', row.dataset.eventId);
+    window.history.replaceState(null, '', selectedUrl.pathname + selectedUrl.search);
+    if (!afterAction && window.matchMedia('(max-width: 850px)').matches) panel.scrollIntoView({block: 'start'});
+    if (!window.matchMedia('(max-width: 850px)').matches) {
+      const list = rows.closest('.event-list');
+      const itemRect = row.getBoundingClientRect();
+      const listRect = list.getBoundingClientRect();
+      if (itemRect.top < listRect.top) list.scrollTop -= listRect.top - itemRect.top;
+      else if (itemRect.bottom > listRect.bottom) list.scrollTop += itemRect.bottom - listRect.bottom;
+    }
+    const requestId = ++panelRequest;
+    panel.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch(row.dataset.panelUrl, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+      if (!response.ok) throw new Error('Could not open this event.');
+      const html = await response.text();
+      if (requestId !== panelRequest) return;
+      panel.innerHTML = html;
+      panel.scrollTop = 0;
+      setPanelReturn();
+    } catch (error) { if (requestId === panelRequest) panel.innerHTML = '<div class="event-empty">' + error.message + ' <a href="' + row.dataset.panelUrl.replace('/panel/', '/') + '">Open full event</a></div>'; }
+    finally { if (requestId === panelRequest) panel.removeAttribute('aria-busy'); }
+  }
+  rows.addEventListener('click', event => { const row = event.target.closest('.event-row'); if (row && !saving) select(row); });
+  panel.addEventListener('submit', async event => {
+    const form = event.target.closest('form[data-event-action]');
+    if (!form) return;
+    event.preventDefault();
+    if (saving) return;
+    const button = event.submitter || form.querySelector('button[type="submit"]:focus');
+    const action = button?.value;
+    const wasApproved = !!panel.querySelector('.event-state.state-approved');
+    const status = form.querySelector('[data-action-status]');
+    if (!action) { if (status) status.textContent = 'Choose an action and try again.'; return; }
+    const data = new FormData(form);
+    data.set('action', action);
+    saving = true;
+    form.querySelectorAll('button').forEach(item => { item.disabled = true; });
+    if (status) { status.textContent = 'Saving…'; status.classList.remove('is-error'); }
+    try {
+      const response = await fetch(form.getAttribute('action'), {
+        method: 'POST', body: data, credentials: 'same-origin',
+        headers: {'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': data.get('csrfmiddlewaretoken')},
+      });
+      const result = response.headers.get('content-type')?.includes('application/json')
+        ? await response.json() : {};
+      if (response.redirected || response.status === 403) throw new Error('Your session expired. Refresh the page and try again.');
+      if (!response.ok) throw new Error(result.error || `Could not save (HTTP ${response.status}). Try again.`);
+      showReviewToast(action, result.title, wasApproved);
+      const filteredStatus = document.querySelector('.dash-tabs .active')?.value;
+      const row = active;
+      const next = row?.nextElementSibling || row?.previousElementSibling;
+      if (action === 'save_copy' && row) {
+        await select(row, true);
+      } else if (filteredStatus && filteredStatus !== result.status) {
+        row?.remove();
+        const count = document.getElementById('event-count');
+        if (count) count.textContent = Math.max(0, Number(count.textContent) - 1);
+        await select(next, true);
+      } else if (next) {
+        await select(next, true);
+      } else if (row) {
+        await select(row, true);
+      }
+    } catch (error) {
+      if (status) { status.textContent = error.message; status.classList.add('is-error'); }
+    } finally {
+      saving = false;
+      form.querySelectorAll('button').forEach(item => { item.disabled = false; });
+    }
+  });
+})();
+</script>
 {% endblock %}
