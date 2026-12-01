@@ -22,8 +22,7 @@
     const currentRequest = ++requestId;
     const params = new URLSearchParams(new FormData(filters));
     params.set('page', requestedPage);
-    results.replaceChildren();
-    pagination.hidden = true;
+    results.setAttribute('aria-busy', 'true');
     status.textContent = 'Loading events…';
     try {
       const response = await fetch("{% url 'dashboard:quick_event_choices' %}?" + params);
@@ -34,6 +33,7 @@
       page = data.page;
       loaded = true;
       status.textContent = data.count ? data.count + ' events found. Select one to fill the form.' : 'No events match these filters.';
+      const newRows = document.createDocumentFragment();
       for (const event of data.events) {
         const row = document.createElement('li');
         row.className = 'flex flex-wrap items-center justify-between gap-3 py-3';
@@ -62,14 +62,17 @@
           form.scrollIntoView({behavior: 'smooth', block: 'start'});
         });
         row.append(info, button);
-        results.append(row);
+        newRows.append(row);
       }
+      results.replaceChildren(newRows);
       pagination.hidden = data.pages <= 1;
       previous.disabled = page <= 1;
       next.disabled = page >= data.pages;
       document.getElementById('copy-page').textContent = 'Page ' + page + ' of ' + data.pages;
     } catch (error) {
       if (currentRequest === requestId) status.textContent = error.message || 'Could not load events. Try again.';
+    } finally {
+      if (currentRequest === requestId) results.removeAttribute('aria-busy');
     }
   }
   picker.addEventListener('toggle', () => { if (picker.open && !loaded) load(); });

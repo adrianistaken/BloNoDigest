@@ -1,41 +1,40 @@
+{% load static %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Digest Admin{% endblock %}</title>
+  <title>{% block title %}BN Digest Admin{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
+  {% get_static_prefix as static_prefix %}<link rel="stylesheet" href="{{ static_prefix }}css/dashboard.css">
 </head>
-<body class="bg-slate-100 text-slate-900 min-h-screen">
-  <nav class="bg-slate-900 text-slate-100">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-      <a href="{% url 'dashboard:home' %}" class="font-bold text-base">BN Digest Admin</a>
-      <a href="{% url 'dashboard:sources' %}" class="hover:underline">Sources</a>
-      <a href="{% url 'dashboard:import_runs' %}" class="hover:underline">Import runs</a>
-      <a href="{% url 'dashboard:events' %}" class="hover:underline">Events</a>
-      <a href="{% url 'dashboard:copy_desk' %}" class="hover:underline">Copy desk</a>
-      <a href="{% url 'dashboard:digests' %}" class="hover:underline">Digests</a>
-      <a href="{% url 'dashboard:subscribers' %}" class="hover:underline">Subscribers</a>
-      <span class="flex-1"></span>
-      <a href="/django-admin/" class="text-slate-400 hover:underline">Django admin</a>
-      <a href="/" class="text-slate-400 hover:underline">Public site ↗</a>
-    </div>
-  </nav>
+<body class="dashboard">
+  {% with page=request.resolver_match.url_name %}
+  <header class="dashboard-header"><div class="dashboard-header-inner">
+    <a href="{% url 'dashboard:events' %}" class="dashboard-brand" aria-label="BloNo Digest admin, Events"><img src="{% static 'img/blonodigestlogo-128.png' %}" alt="" class="dashboard-brand-logo" width="27" height="36"><span>Digest admin</span></a>
+    <nav class="dashboard-nav" aria-label="Main navigation">
+      <a href="{% url 'dashboard:events' %}" {% if page == 'events' or page == 'event_detail' or page == 'event_create' %}aria-current="page"{% endif %}>Events</a>
+      <a href="{% url 'dashboard:quick_event_create' %}" {% if page == 'quick_event_create' %}aria-current="page"{% endif %}>Quick add</a>
+      <a href="{% url 'dashboard:digests' %}" {% if page == 'digests' or page == 'digest_detail' %}aria-current="page"{% endif %}>Drafts</a>
+      <a href="{% url 'dashboard:sources' %}" {% if page == 'sources' or page == 'import_runs' %}aria-current="page"{% endif %}>Sources</a>
+      <a href="{% url 'dashboard:subscribers' %}" {% if page == 'subscribers' %}aria-current="page"{% endif %}>Subscribers</a>
+    </nav>
+    <div class="dashboard-header-end"><a class="subscriber-shortcut" href="{% url 'dashboard:subscribers' %}"><strong>{{ dashboard_active_subscribers }}</strong><span>active subscribers</span></a><details class="dashboard-more"><summary aria-label="More links">⋯</summary><div class="dashboard-more-menu"><a href="/" target="_blank" rel="noopener">Public site ↗</a><a href="/django-admin/">Django admin</a></div></details></div>
+  </div></header>
+  {% endwith %}
 
   {% if messages %}
-    <div class="max-w-6xl mx-auto px-4 mt-4 space-y-2">
+    <div class="dashboard-flashes" role="status">
       {% for message in messages %}
-        <div class="px-4 py-2 rounded text-sm border
-          {% if message.tags == 'error' %}bg-red-50 border-red-300 text-red-800
-          {% elif message.tags == 'success' %}bg-green-50 border-green-300 text-green-800
-          {% else %}bg-blue-50 border-blue-300 text-blue-800{% endif %}">
-          {{ message }}
-        </div>
+        <div class="dashboard-flash dashboard-flash-{{ message.tags|default:'info' }}">{{ message }}</div>
       {% endfor %}
     </div>
   {% endif %}
 
-  <main class="max-w-6xl mx-auto px-4 py-6">
+  <main class="dashboard-main">
     {% block content %}{% endblock %}
   </main>
   {% block scripts %}{% endblock %}

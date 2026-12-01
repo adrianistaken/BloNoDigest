@@ -1,28 +1,53 @@
 {% extends "dashboard/base.html" %}
-{% block title %}Add event — Digest Admin{% endblock %}
+{% block title %}Add event — BN Digest Admin{% endblock %}
 {% block content %}
-<h1 class="text-2xl font-bold">Add event</h1>
-<p class="mt-2 text-slate-600">Add something you know about, even if no source picked it up. Only a title and start date are required.</p>
-<p class="mt-1 text-sm text-slate-500">Dates and times use {{ region.timezone }}.</p>
-<form method="post" class="bg-white rounded shadow p-5 mt-4 grid gap-4 sm:grid-cols-2">
-  {% csrf_token %}
-  {{ form.non_field_errors }}
-  {% for field in form %}
-    <div class="{% if field.name == 'description' or field.name == 'editorial_notes' or field.name == 'categories' %}sm:col-span-2{% endif %}">
-      <label class="block text-sm font-bold text-slate-600" for="{{ field.id_for_label }}">{{ field.label }}</label>
-      <div class="mt-1 [&_input]:w-full [&_input]:border [&_input]:rounded [&_input]:px-2 [&_input]:py-1.5
-                  [&_textarea]:w-full [&_textarea]:border [&_textarea]:rounded [&_textarea]:px-2 [&_textarea]:py-1.5
-                  [&_select]:border [&_select]:rounded [&_select]:px-2 [&_select]:py-1.5
-                  {% if field.name == 'categories' %}[&_input]:!w-auto [&_ul]:grid [&_ul]:grid-cols-3 [&_ul]:gap-1 [&_li]:flex [&_li]:items-center [&_label]:!font-normal{% endif %}">
-        {{ field }}
-      </div>
-      <p class="text-xs text-slate-500 mt-1">{{ field.help_text }}</p>
-      {% if field.errors %}<p class="text-xs text-red-600 mt-1">{{ field.errors.0 }}</p>{% endif %}
-    </div>
-  {% endfor %}
-  <div class="sm:col-span-2">
-    <button class="bg-slate-900 text-white px-5 py-2 rounded hover:bg-slate-700">Create event</button>
-    <a href="{% url 'dashboard:events' %}" class="ml-3 text-slate-500 underline text-sm">Cancel</a>
+<div class="manual-create-page">
+  <div class="dash-heading manual-create-heading">
+    <div><h1>Add event</h1><p class="dash-subtitle">Add something your sources missed. Only title and date are required.</p></div>
+    <a href="{% url 'dashboard:events' %}" class="dash-button secondary">Back to events</a>
   </div>
-</form>
+
+  <form method="post" class="manual-create-form">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="manual-create-workspace">
+      <section class="quick-panel manual-main-panel" aria-labelledby="manual-main-title">
+        <div class="quick-panel-head"><h2 id="manual-main-title">Event details</h2><span>Dates use {{ region.timezone }}</span></div>
+        <div class="quick-panel-body manual-main-fields">
+          {% include "dashboard/_manual_event_field.html" with field=form.canonical_title %}
+          <div class="manual-field-row">
+            {% include "dashboard/_manual_event_field.html" with field=form.start_date %}
+            {% include "dashboard/_manual_event_field.html" with field=form.start_time %}
+          </div>
+          {% include "dashboard/_manual_event_field.html" with field=form.description %}
+          <div class="manual-field-row">
+            {% include "dashboard/_manual_event_field.html" with field=form.venue_name %}
+            {% include "dashboard/_manual_event_field.html" with field=form.city %}
+          </div>
+          <div class="manual-field-row">
+            {% include "dashboard/_manual_event_field.html" with field=form.price_text %}
+            {% include "dashboard/_manual_event_field.html" with field=form.source_url %}
+          </div>
+          {% include "dashboard/_manual_event_field.html" with field=form.status %}
+        </div>
+      </section>
+
+      <section class="quick-panel manual-extra-panel" aria-labelledby="manual-extra-title">
+        <div class="quick-panel-head"><h2 id="manual-extra-title">More details</h2><span>Optional</span></div>
+        <div class="quick-panel-body manual-extra-fields">
+          {% include "dashboard/_manual_event_field.html" with field=form.ends_at %}
+          {% include "dashboard/_manual_event_field.html" with field=form.address_line %}
+          <div class="manual-field-row">
+            {% include "dashboard/_manual_event_field.html" with field=form.state %}
+            {% include "dashboard/_manual_event_field.html" with field=form.postal_code %}
+          </div>
+          {% include "dashboard/_manual_event_field.html" with field=form.image_url %}
+          {% include "dashboard/_manual_event_field.html" with field=form.categories %}
+          {% include "dashboard/_manual_event_field.html" with field=form.editorial_notes %}
+        </div>
+      </section>
+    </div>
+    <div class="manual-create-actions"><button type="submit" class="dash-button">Create event</button><a href="{% url 'dashboard:events' %}" class="dash-button quiet">Cancel</a></div>
+  </form>
+</div>
 {% endblock %}

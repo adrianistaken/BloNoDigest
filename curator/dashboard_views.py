@@ -16,15 +16,16 @@ from django.forms.utils import from_current_timezone
 from django.db.models import Count, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
 
 from .ai import AIShorteningError, shorten_event_description, draft_quick_event
 from .automations import get_automations
-from .digests import duplicate_digest_issue, generate_digest_issue, upcoming_weekend
+from .digests import draft_event_changes, duplicate_digest_issue, generate_digest_issue, sync_digest_issue, upcoming_weekend
 from .emails import failed_digest_subscribers, retry_failed_digest, email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_welcome_email
-from .forms import EventCopyForm, EventForm, ManualEventForm, QuickEventDraftForm, QuickEventForm
+from .forms import EventCopyForm, EventForm, ManualEventForm, QuickEventDraftForm, QuickEventForm, ReviewEventCopyForm
 from .ingest.dedupe import duplicate_group_key
 from .ingest.score import score_event
 from .ingest.importer import import_source
@@ -50,28 +51,7 @@ def _default_region():
 
 @staff_member_required
 def home(request):
-    region = _default_region()
-    sources = region.sources.all()
-    last_run = ImportRun.objects.filter(source__region=region).first()
-    latest_digest = region.digest_issues.first()
-    automations = get_automations()
-    for automation in automations:
-        if "import" in automation["file"]:
-            automation["last_evidence"] = last_run.started_at if last_run else None
-        else:
-            automation["last_evidence"] = latest_digest.generated_at if latest_digest else None
-    context = {
-        "region": region,
-        "subscriber_count": region.subscribers.filter(status=Subscriber.Status.ACTIVE).count(),
-        "needs_review_count": region.events.filter(status=Event.Status.NEEDS_REVIEW).count(),
-        "approved_count": region.events.filter(status=Event.Status.APPROVED).count(),
-        "broken_sources": [s for s in sources if s.is_broken],
-        "source_count": sources.count(),
-        "last_run": last_run,
-        "latest_digest": latest_digest,
-        "automations": automations,
-    }
-    return render(request, "dashboard/home.html", context)
+    return redirect("dashboard:events")
 
 
 @staff_member_required
@@ -96,7 +76,11 @@ def sources(request):
             and source.last_run.status in (ImportRun.Status.SUCCESS, ImportRun.Status.PARTIAL_SUCCESS)
             and any(run.status == ImportRun.Status.FAILED for run in source.recent_runs[1:])
         )
-    return render(request, "dashboard/sources.html", {"sources": source_list, "region": region})
+    automations = get_automations()
+    last_run = ImportRun.objects.filter(source__region=region).first()
+    for automation in automations:
+        automation["last_evidence"] = last_run.started_at if "import" in automation["file"] and last_run else None
+    return render(request, "dashboard/sources.html", {"sources": source_list, "region": region, "automations": automations})
 
 
 @staff_member_required
@@ -125,6 +109,7 @@ def import_runs(request):
 def events(request):
     region = _default_region()
     queryset = region.events.select_related("primary_source", "duplicate_of").all()
+    focused_event_id = request.GET.get("event", "")
 
     status = request.GET.get("status", Event.Status.NEEDS_REVIEW)
     if status:
@@ -148,9 +133,22 @@ def events(request):
     elif quick == "missing_time":
         queryset = queryset.filter(time_is_known=False)
 
+    query = request.GET.get("q", "").strip()
+    if query:
+        queryset = queryset.filter(
+            Q(canonical_title__icontains=query)
+            | Q(venue_name__icontains=query)
+            | Q(description__icontains=query)
+            | Q(primary_source__name__icontains=query)
+        )
+
     source_slug = request.GET.get("source", "")
     if source_slug:
         queryset = queryset.filter(primary_source__slug=source_slug)
+
+    if focused_event_id.isdigit():
+        queryset = region.events.select_related("primary_source", "duplicate_of").filter(pk=focused_event_id)
+        status = quick = source_slug = query = ""
 
     # Column sorting: ?sort=<key>&dir=asc|desc, whitelisted to real fields
     sortable = {
@@ -169,33 +167,52 @@ def events(request):
     queryset = queryset.order_by(order, "starts_at")
 
     # Prebuilt header links that preserve filters and flip direction on re-click
-    base_params = {"status": status, "filter": quick, "source": source_slug}
+    base_params = {"status": status, "filter": quick, "source": source_slug, "q": query}
     # Preserve explicit empty values so sorting keeps "all" / "none" selected.
     filter_query = urlencode(base_params)
     sort_columns = {}
     for key in sortable:
         next_dir = "desc" if (sort == key and direction == "asc") else "asc"
-        query = f"sort={key}&dir={next_dir}"
+        sort_query = f"sort={key}&dir={next_dir}"
         sort_columns[key] = {
-            "url": f"?{filter_query}&{query}" if filter_query else f"?{query}",
+            "url": f"?{filter_query}&{sort_query}" if filter_query else f"?{sort_query}",
             "arrow": ("▲" if direction == "asc" else "▼") if sort == key else "",
         }
 
     page = Paginator(queryset, 50).get_page(request.GET.get("page"))
+    requested_event = request.GET.get("selected", "")
+    selected = next((event for event in page if str(event.pk) == requested_event), None)
+    if selected is None:
+        selected = next(iter(page), None)
     context = {
         "page": page,
         "result_count": page.paginator.count,
         "sort_columns": sort_columns,
         "statuses": Event.Status.choices,
-        "sources": region.sources.order_by("name"),
-        "current": {"status": status, "filter": quick, "source": source_slug},
+        "current": {"status": status, "filter": quick, "source": source_slug, "q": query},
+        "focused_event": bool(focused_event_id.isdigit()),
+        "selected_event": selected,
+        "selected_copy_form": ReviewEventCopyForm(instance=selected, prefix=f"event-{selected.pk}") if selected else None,
     }
     return render(request, "dashboard/events.html", context)
 
 
 @staff_member_required
+@require_GET
+def event_review_panel(request, event_id):
+    region = _default_region()
+    event = get_object_or_404(
+        region.events.select_related("primary_source", "duplicate_of"), pk=event_id
+    )
+    return render(request, "dashboard/_event_review_panel.html", {
+        "event": event,
+        "copy_form": ReviewEventCopyForm(instance=event, prefix=f"event-{event.pk}"),
+    })
+
+
+@staff_member_required
 def copy_desk(request):
-    """Edit newsletter copy, filling missing event descriptions on save."""
+    """Keep old Copy desk links and form posts working after consolidation."""
     region = _default_region()
 
     if request.method == "POST":
@@ -209,59 +226,14 @@ def copy_desk(request):
             if request.headers.get("x-requested-with") == "XMLHttpRequest":
                 return JsonResponse({"saved": True, "has_editorial_copy": event.has_editorial_copy,
                                      "editorial_time": event.editorial_time})
-            messages.success(request, f"Newsletter copy saved: {event.canonical_title}")
         elif request.headers.get("x-requested-with") == "XMLHttpRequest":
             return JsonResponse({"errors": form.errors.get_json_data()}, status=400)
-        return redirect(f"{request.path}?event={event.pk}#event-{event.pk}")
+        return redirect(f"{reverse('dashboard:events')}?event={event.pk}")
 
-    queryset = region.events.select_related("primary_source").all()
     event_id = request.GET.get("event", "")
-    status = request.GET.get("status", Event.Status.APPROVED)
-    window = request.GET.get("window", "next_14")
-    query = request.GET.get("q", "").strip()
-    today = timezone.localdate()
-
     if event_id.isdigit():
-        queryset = queryset.filter(pk=event_id)
-    else:
-        if status:
-            queryset = queryset.filter(status=status)
-        if window == "this_weekend":
-            friday, sunday = upcoming_weekend(region.timezone)
-            queryset = queryset.filter(starts_at__date__range=(friday, sunday))
-        elif window == "next_14":
-            queryset = queryset.filter(
-                starts_at__date__gte=today,
-                starts_at__date__lte=today + timedelta(days=14),
-            )
-        elif window == "upcoming":
-            queryset = queryset.filter(starts_at__date__gte=today)
-        if query:
-            queryset = queryset.filter(
-                Q(canonical_title__icontains=query)
-                | Q(venue_name__icontains=query)
-                | Q(description__icontains=query)
-            )
-
-    queryset = queryset.order_by("starts_at", "canonical_title")
-    page = Paginator(queryset, 20).get_page(request.GET.get("page"))
-    rows = [
-        {
-            "event": event,
-            "form": EventCopyForm(instance=event, prefix=f"event-{event.pk}"),
-        }
-        for event in page
-    ]
-    return render(
-        request,
-        "dashboard/copy_desk.html",
-        {
-            "page": page,
-            "rows": rows,
-            "statuses": Event.Status.choices,
-            "current": {"event": event_id, "status": status, "window": window, "q": query},
-        },
-    )
+        return redirect(f"{reverse('dashboard:events')}?event={event_id}")
+    return redirect(f"{reverse('dashboard:events')}?status=approved&filter=this_weekend")
 
 
 @staff_member_required
@@ -351,6 +323,8 @@ def quick_event_create(request):
             event.duplicate_group_key = duplicate_group_key(event.canonical_title, event.starts_at)
             event.save()
             messages.success(request, "Quick event created.")
+            if request.POST.get("after_create") == "another":
+                return redirect("dashboard:quick_event_create")
             return redirect("dashboard:event_detail", event_id=event.pk)
         return render(request, "dashboard/quick_event_create.html", {"form": form, "region": region})
 
@@ -429,21 +403,42 @@ def shorten_description(request):
 @staff_member_required
 @require_POST
 def event_action(request, event_id):
-    event = get_object_or_404(Event, pk=event_id)
+    event = get_object_or_404(Event, pk=event_id, region=_default_region())
     action = request.POST.get("action")
-    if action == "approve":
-        event.status = Event.Status.APPROVED
-        event.approved_for_digest = True
-        messages.success(request, f"Approved: {event.canonical_title}")
+    is_ajax = request.headers.get("x-requested-with") == "XMLHttpRequest"
+    if action in ("approve", "save_copy"):
+        if request.POST.get("save_copy") == "1":
+            form = ReviewEventCopyForm(request.POST, instance=event, prefix=f"event-{event.pk}")
+            if not form.is_valid():
+                error = next(iter(form.errors.values()))[0]
+                if is_ajax:
+                    return JsonResponse({"error": str(error)}, status=400)
+                messages.error(request, f"Newsletter copy was not saved: {error}")
+                return redirect(request.POST.get("next") or "dashboard:events")
+            event = form.save(commit=False)
+            if not event.description.strip():
+                event.description = event.editorial_description
+        elif action == "save_copy":
+            return JsonResponse({"error": "Newsletter fields are required."}, status=400) if is_ajax else redirect(request.POST.get("next") or "dashboard:events")
+        if action == "approve":
+            event.status = Event.Status.APPROVED
+            event.approved_for_digest = True
     elif action == "reject":
         event.status = Event.Status.REJECTED
         event.approved_for_digest = False
-        messages.info(request, f"Rejected: {event.canonical_title}")
     elif action == "mark_duplicate":
         event.status = Event.Status.DUPLICATE
         event.approved_for_digest = False
-        messages.info(request, f"Marked duplicate: {event.canonical_title}")
-    event.save()
+    else:
+        if is_ajax:
+            return JsonResponse({"error": "Unknown action."}, status=400)
+        return redirect(request.POST.get("next") or "dashboard:events")
+    if action in ("approve", "save_copy") and request.POST.get("save_copy") == "1":
+        event.save()
+    else:
+        event.save(update_fields=["status", "approved_for_digest", "updated_at"])
+    if is_ajax:
+        return JsonResponse({"status": event.status, "title": event.canonical_title})
     return redirect(request.POST.get("next") or "dashboard:events")
 
 
@@ -456,9 +451,10 @@ def digests(request):
             request, f"Draft generated with {issue.digest_events.count()} events."
         )
         return redirect("dashboard:digest_detail", issue_id=issue.pk)
-    return render(
-        request, "dashboard/digests.html", {"issues": region.digest_issues.all()}
-    )
+    issues = region.digest_issues.all()
+    friday, _ = upcoming_weekend(region.timezone)
+    current_draft = issues.filter(status=DigestIssue.Status.DRAFT, target_start_date=friday).order_by("-generated_at").first()
+    return render(request, "dashboard/digests.html", {"issues": issues, "current_draft": current_draft})
 
 
 @staff_member_required
@@ -467,6 +463,13 @@ def digest_detail(request, issue_id):
 
     if request.method == "POST":
         action = request.POST.get("action")
+        if action == "sync_events":
+            if issue.status != DigestIssue.Status.DRAFT:
+                messages.error(request, "Only drafts can be updated from events.")
+            else:
+                added, hidden = sync_digest_issue(issue)
+                messages.success(request, f"Draft updated: {added} added, {hidden} removed from the email.")
+            return redirect("dashboard:digest_detail", issue_id=issue.pk)
         if action == "duplicate_issue":
             duplicate = duplicate_digest_issue(issue)
             messages.success(request, "Digest duplicated as a new draft.")
@@ -587,8 +590,11 @@ def digest_detail(request, issue_id):
     available_presets = [
         p for p in SectionPreset.objects.all() if p.title.lower() not in existing_titles
     ]
+    sync_additions, sync_removals = draft_event_changes(issue) if issue.status == DigestIssue.Status.DRAFT else ([], [])
     context = {
         "issue": issue,
+        "sync_additions": sync_additions,
+        "sync_removals": sync_removals,
         # Same grouping the email uses, so the builder mirrors what readers see
         "days": days,
         "sections": sections,

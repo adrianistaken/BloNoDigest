@@ -8,9 +8,9 @@
       <span class="text-[10px] font-semibold bg-yellow-100 text-yellow-800 px-1.5 py-0.5 rounded align-middle" title="{% if featured_is_pinned %}You pinned this as the spotlight{% else %}Auto-chosen (highest score) — pin any event to override{% endif %}">★ pick of the week{% if not featured_is_pinned %} (auto){% endif %}</span>
       {% endif %}
       {% if de.blurb_source == "custom" %}
-      <span class="text-[10px] font-semibold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded align-middle" title="Newsletter copy has been edited in the Copy desk">edited copy</span>
+      <span class="text-[10px] font-semibold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded align-middle" title="Newsletter copy has been edited">edited copy</span>
       {% elif de.blurb_source == "auto" %}
-      <span class="text-[10px] font-semibold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded align-middle" title="The imported source description is shown in full; review it in the Copy desk">source copy</span>
+      <span class="text-[10px] font-semibold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded align-middle" title="The imported source description is shown in full; review it in Events">source copy</span>
       {% else %}
       <span class="text-[10px] font-semibold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded align-middle" title="This event does not have a description yet">no description</span>
       {% endif %}
@@ -31,7 +31,7 @@
       <p><span class="font-semibold text-slate-500">Location:</span> {{ de.display_location|default:"hidden" }}</p>
       <p><span class="font-semibold text-slate-500">Price:</span> {{ de.display_price|default:"hidden" }}</p>
       <p><span class="font-semibold text-slate-500">Description:</span> {{ de.blurb|default:"No description" }}</p>
-      <a href="{% url 'dashboard:copy_desk' %}?event={{ de.event.pk }}#event-{{ de.event.pk }}" class="inline-block font-semibold text-indigo-700 hover:underline">Edit newsletter copy in Copy desk →</a>
+      <a href="{% url 'dashboard:events' %}?event={{ de.event.pk }}" class="inline-block font-semibold text-indigo-700 hover:underline">Edit newsletter copy →</a>
     </div>
     <form method="post" class="mt-2 space-y-2 js-live">
       {% csrf_token %}

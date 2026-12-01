@@ -79,17 +79,9 @@ def pick_section(event):
     return None
 
 
-def generate_digest_issue(region_slug, start_date=None):
-    """Create a draft DigestIssue from approved events. Returns the issue."""
-    region = Region.objects.get(slug=region_slug)
+def selected_events_for_issue(region, friday, sunday):
+    """Use the same inclusion rules for new drafts and draft updates."""
     tz = ZoneInfo(region.timezone)
-
-    if start_date:
-        friday = start_date
-        sunday = friday + timedelta(days=2)
-    else:
-        friday, sunday = upcoming_weekend(region.timezone)
-    next_week_end = sunday + timedelta(days=7)
 
     def window(day_from, day_to):
         return (
@@ -98,15 +90,12 @@ def generate_digest_issue(region_slug, start_date=None):
         )
 
     weekend_start, weekend_end = window(friday, sunday)
-    base = Event.objects.filter(
-        region=region,
-        status=Event.Status.APPROVED,
-    )
-    # Approval is the inclusion decision; scores only determine weekend ordering.
+    base = Event.objects.filter(region=region, status=Event.Status.APPROVED)
     weekend_events = list(
-        base.filter(starts_at__gte=weekend_start, starts_at__lt=weekend_end).order_by("-quality_score", "starts_at")
+        base.filter(starts_at__gte=weekend_start, starts_at__lt=weekend_end)
+        .order_by("-quality_score", "starts_at")
     )
-    next_start, next_end = window(sunday + timedelta(days=1), next_week_end)
+    next_start, next_end = window(sunday + timedelta(days=1), sunday + timedelta(days=7))
     next_week_events = list(
         base.filter(
             starts_at__gte=next_start,
@@ -114,6 +103,53 @@ def generate_digest_issue(region_slug, start_date=None):
             quality_score__gte=NEXT_WEEK_MIN_SCORE,
         ).order_by("-quality_score", "starts_at")[:MAX_NEXT_WEEK]
     )
+    return weekend_events, next_week_events
+
+
+def draft_event_changes(issue):
+    """Events to add or hide when syncing an unsent draft."""
+    weekend, next_week = selected_events_for_issue(
+        issue.region, issue.target_start_date, issue.target_end_date
+    )
+    eligible = weekend + next_week
+    eligible_ids = {event.pk for event in eligible}
+    entries = list(issue.digest_events.select_related("event"))
+    existing_ids = {entry.event_id for entry in entries}
+    additions = [event for event in eligible if event.pk not in existing_ids]
+    removals = [entry for entry in entries if entry.include_in_email and entry.event_id not in eligible_ids]
+    return additions, removals
+
+
+@transaction.atomic
+def sync_digest_issue(issue):
+    """Update a draft's event roster while preserving its editorial decisions."""
+    if issue.status != DigestIssue.Status.DRAFT:
+        raise ValueError("Only drafts can be updated from events.")
+    additions, removals = draft_event_changes(issue)
+    next_position = issue.digest_events.count()
+    for offset, event in enumerate(additions):
+        issue.digest_events.create(
+            event=event,
+            section=pick_section(event) or "top_picks",
+            position=next_position + offset,
+        )
+    if removals:
+        issue.digest_events.filter(pk__in=[entry.pk for entry in removals]).update(include_in_email=False)
+    issue.generated_at = timezone.now()
+    issue.save(update_fields=["generated_at", "updated_at"])
+    return len(additions), len(removals)
+
+
+def generate_digest_issue(region_slug, start_date=None):
+    """Create a draft DigestIssue from approved events. Returns the issue."""
+    region = Region.objects.get(slug=region_slug)
+    if start_date:
+        friday = start_date
+        sunday = friday + timedelta(days=2)
+    else:
+        friday, sunday = upcoming_weekend(region.timezone)
+    # Approval is the inclusion decision; scores only determine weekend ordering.
+    weekend_events, next_week_events = selected_events_for_issue(region, friday, sunday)
 
     date_range = f"{friday:%B %-d} to {sunday:%-d}" if friday.month == sunday.month else f"{friday:%B %-d} to {sunday:%B %-d}"
     issue = DigestIssue.objects.create(
