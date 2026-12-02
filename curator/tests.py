@@ -1014,6 +1014,48 @@ class DigestTests(TestCase):
             [d.event.canonical_title for day in days for d in day["events"]],
         )
 
+    def test_custom_section_rename(self):
+        self._event("Spotlight", score=10)
+        event = self._event("Evening concert", score=5)
+        issue = generate_digest_issue(self.region.slug)
+        section = issue.custom_sections.create(title="Music", intro_text="Local favorites", position=2)
+        self.client.force_login(User.objects.create_user("section-editor", is_staff=True))
+        url = f"/admin-dashboard/digests/{issue.pk}/"
+        self.assertContains(self.client.get(url), f'id="section-name-{section.pk}"')
+        response = self.client.post(url, {
+            "action": "rename_section", "section_id": section.pk, "title": "  Live music & shows  ",
+        })
+        self.assertEqual(response.status_code, 302)
+        section.refresh_from_db()
+        self.assertEqual(section.title, "Live music & shows")
+        self.assertEqual(section.intro_text, "Local favorites")
+        self.assertEqual(section.position, 2)
+        entry = issue.digest_events.get(event=event)
+        entry.custom_section = section
+        entry.save(update_fields=["custom_section"])
+        self.assertContains(self.client.get(url), f'id="section-name-{section.pk}"')
+        self.client.post(url, {
+            "action": "rename_section", "section_id": section.pk, "title": "Concert picks",
+        })
+        html, text = render_digest(issue, "#")
+        self.assertIn("Concert picks", html)
+        self.assertIn("CONCERT PICKS", text)
+        entry.refresh_from_db()
+        self.assertEqual(entry.custom_section_id, section.pk)
+        for title in ("", "   ", "x" * 101):
+            self.client.post(url, {
+                "action": "rename_section", "section_id": section.pk, "title": title,
+            })
+            section.refresh_from_db()
+            self.assertEqual(section.title, "Concert picks")
+        other = generate_digest_issue(self.region.slug)
+        response = self.client.post(f"/admin-dashboard/digests/{other.pk}/", {
+            "action": "rename_section", "section_id": section.pk, "title": "Wrong issue",
+        })
+        self.assertEqual(response.status_code, 404)
+        section.refresh_from_db()
+        self.assertEqual(section.title, "Concert picks")
+
     def test_section_intro_save_render_and_clear(self):
         self._event("Spotlight", score=10)
         event = self._event("Evening concert", score=5)

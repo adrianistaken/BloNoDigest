@@ -491,6 +491,16 @@ def digest_detail(request, issue_id):
                     title__iexact=title
                 ).exists():
                     SectionPreset.objects.create(title=title)
+        elif action == "rename_section":
+            section = get_object_or_404(
+                DigestSection, pk=request.POST.get("section_id"), digest_issue=issue
+            )
+            title = request.POST.get("title", "").strip()
+            if not title or len(title) > 100:
+                messages.error(request, "Section names must be between 1 and 100 characters.")
+                return redirect("dashboard:digest_detail", issue_id=issue.pk)
+            section.title = title
+            section.save(update_fields=["title"])
         elif action == "set_section_intro":
             section = get_object_or_404(
                 DigestSection, pk=request.POST.get("section_id"), digest_issue=issue
