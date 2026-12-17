@@ -16,6 +16,15 @@ class AIShorteningError(Exception):
     """A safe-to-display failure from the event description shortener."""
 
 
+def _event_model_options():
+    model = settings.OPENAI_EVENT_SHORTEN_MODEL
+    options = {"model": model}
+    if model == "gpt-6.1-terra":
+        # Keep reasoning tokens out of the small output budgets for these tasks.
+        options["reasoning"] = {"effort": "none"}
+    return options
+
+
 def shorten_event_description(description: str) -> str:
     """Turn scraped event copy into a concise, editable newsletter draft."""
     api_key = settings.OPENAI_API_KEY
@@ -32,11 +41,10 @@ def shorten_event_description(description: str) -> str:
                 "Content-Type": "application/json",
             },
             json={
-                "model": settings.OPENAI_EVENT_SHORTEN_MODEL,
+                **_event_model_options(),
                 "instructions": settings.OPENAI_EVENT_SHORTEN_INSTRUCTIONS,
                 "input": description,
                 "max_output_tokens": 300,
-                "reasoning": {"effort": "minimal"},
                 "store": False,
             },
             timeout=settings.OPENAI_TIMEOUT_SECONDS,
@@ -45,8 +53,25 @@ def shorten_event_description(description: str) -> str:
         payload = response.json()
     except requests.Timeout as exc:
         raise AIShorteningError("The AI request timed out. Try again.") from exc
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else None
+        request_id = exc.response.headers.get("x-request-id") if exc.response is not None else None
+        logger.warning(
+            "OpenAI event-shortening request failed: HTTP %s (request ID: %s)",
+            status,
+            request_id,
+        )
+        messages = {
+            401: "OpenAI rejected the server’s API credentials. Check OPENAI_API_KEY.",
+            403: "OpenAI denied this request. Check the API key permissions and model access.",
+            404: "The configured OpenAI model is unavailable. Check OPENAI_EVENT_SHORTEN_MODEL.",
+            429: "OpenAI returned a rate or usage limit. Check API usage and billing.",
+        }
+        raise AIShorteningError(
+            messages.get(status, "OpenAI could not shorten this description. Try again.")
+        ) from exc
     except requests.RequestException as exc:
-        logger.warning("OpenAI event-shortening request failed: %s", exc)
+        logger.warning("OpenAI event-shortening request failed: %s", type(exc).__name__)
         raise AIShorteningError("OpenAI could not shorten this description. Try again.") from exc
     except ValueError as exc:
         logger.warning("OpenAI returned invalid JSON for event shortening")
@@ -108,9 +133,9 @@ def draft_quick_event(source_text, *, timezone_name, today, image_data_url=None)
             "https://api.openai.com/v1/responses",
             headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}", "Content-Type": "application/json"},
             json={
-                "model": settings.OPENAI_EVENT_SHORTEN_MODEL,
+                **_event_model_options(),
                 "instructions": instructions, "input": source_input,
-                "max_output_tokens": 2000, "reasoning": {"effort": "minimal"}, "store": False,
+                "max_output_tokens": 2000, "store": False,
                 "text": {"format": {"type": "json_schema", "name": "quick_event",
                     "strict": True, "schema": {"type": "object", "properties": properties,
                     "required": list(properties), "additionalProperties": False}}},

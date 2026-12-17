@@ -155,7 +155,10 @@ SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "http://localhost:8000")
 # the staff-protected dashboard endpoint. Override the instructions with the
 # exact custom-GPT prompt without requiring a deploy-time code change.
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-OPENAI_EVENT_SHORTEN_MODEL = os.environ.get("OPENAI_EVENT_SHORTEN_MODEL", "gpt-5-mini")
+OPENAI_EVENT_SHORTEN_MODEL = os.environ.get("OPENAI_EVENT_SHORTEN_MODEL", "").strip()
+# Existing deployments may have pinned a GPT-5 mini model from the previous defaults.
+if OPENAI_EVENT_SHORTEN_MODEL in ("", "gpt-5-mini", "gpt-5-mini-2025-08-07"):
+    OPENAI_EVENT_SHORTEN_MODEL = "gpt-6.1-terra"
 _openai_prompt_setting = os.environ.get(
     "OPENAI_EVENT_SHORTEN_INSTRUCTIONS_FILE",
     "config/prompts/event_description_shortener.md",

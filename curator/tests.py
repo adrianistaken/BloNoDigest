@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timedelta
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
+import requests
 from django.contrib.auth.models import User
 from django.core import mail
 from django.test import Client, TestCase, override_settings
@@ -1934,7 +1935,7 @@ class AIShorteningTests(TestCase):
 
     @override_settings(
         OPENAI_API_KEY="test-key",
-        OPENAI_EVENT_SHORTEN_MODEL="gpt-5-mini",
+        OPENAI_EVENT_SHORTEN_MODEL="gpt-6.1-terra",
         OPENAI_EVENT_SHORTEN_INSTRUCTIONS="Write concise copy.",
         OPENAI_TIMEOUT_SECONDS=12,
     )
@@ -1956,9 +1957,31 @@ class AIShorteningTests(TestCase):
         self.assertEqual(result, "A crisp newsletter description.")
         request = post.call_args
         self.assertEqual(request.kwargs["headers"]["Authorization"], "Bearer test-key")
+        self.assertEqual(request.kwargs["json"]["model"], "gpt-6.1-terra")
+        self.assertEqual(request.kwargs["json"]["reasoning"], {"effort": "none"})
         self.assertEqual(request.kwargs["json"]["input"], "Long promotional source copy.")
         self.assertFalse(request.kwargs["json"]["store"])
         self.assertEqual(request.kwargs["timeout"], 12)
+
+    @override_settings(OPENAI_API_KEY="test-key")
+    @patch("curator.ai.requests.post")
+    def test_openai_errors_report_the_cause_without_exposing_the_response_body(self, post):
+        self.client.force_login(self.user)
+        for status, hint in ((401, "OPENAI_API_KEY"), (403, "permissions"),
+                             (404, "OPENAI_EVENT_SHORTEN_MODEL"), (429, "billing")):
+            with self.subTest(status=status):
+                upstream = requests.Response()
+                upstream.status_code = status
+                upstream.headers["x-request-id"] = "req_test"
+                upstream._content = b'{"error":{"message":"A private upstream message"}}'
+                post.return_value = upstream
+                with self.assertLogs("curator.ai", level="WARNING") as logs:
+                    response = self.client.post(self.url, {"description": "Event details."})
+                self.assertEqual(response.status_code, 503)
+                self.assertIn(hint, response.json()["error"])
+                self.assertIn(f"HTTP {status} (request ID: req_test)", logs.output[0])
+                self.assertNotIn("A private upstream message", response.json()["error"])
+                self.assertNotIn("A private upstream message", logs.output[0])
 
 
 class ManualEventTests(TestCase):

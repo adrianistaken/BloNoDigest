@@ -49,6 +49,7 @@ class QuickEventAITests(TestCase):
         draft.side_effect = AIShorteningError('Try again.')
         self.assertEqual(self.client.post(self.url, {'source_text': 'Art Fair'}).status_code, 503)
 
+    @override_settings(OPENAI_EVENT_SHORTEN_MODEL='gpt-6.1-terra')
     @patch('curator.ai.requests.post')
     def test_single_request_extracts_details_only_and_returns_usage(self, post):
         post.return_value = Mock(json=lambda: {'output': [{'content': [
@@ -58,6 +59,8 @@ class QuickEventAITests(TestCase):
         self.assertEqual(result['fields'], self.fields)
         self.assertEqual(result['usage']['total_tokens'], 2300)
         post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs['json']['model'], 'gpt-6.1-terra')
+        self.assertEqual(post.call_args.kwargs['json']['reasoning'], {'effort': 'none'})
         self.assertNotIn('Use our newsletter voice.', post.call_args.kwargs['json']['instructions'])
         self.assertNotIn('editorial_description', result['fields'])
         schema = post.call_args.kwargs['json']['text']['format']['schema']
