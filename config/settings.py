@@ -177,11 +177,12 @@ if not OPENAI_EVENT_SHORTEN_INSTRUCTIONS:
         )
     except OSError:
         OPENAI_EVENT_SHORTEN_INSTRUCTIONS = (
-            "Write a factual, conversational BloNo Digest event description. "
-            "Aim for 30–60 words in two or three sentences when the source supports it. "
-            "Preserve the most distinctive details and important restrictions. For films, "
-            "keep the incident that starts the story and the character's goal or problem. "
-            "Flag conflicting details for editorial review."
+            "Write a warm, inviting, natural BloNo Digest event description. "
+            "Aim for 40–70 words and 2–4 sentences for most events, adapting to the source. "
+            "Open with what makes the event appealing and help readers imagine attending. "
+            "Keep distinctive details and practical requirements, using only facts from "
+            "the source. For films, keep the incident that starts the story and the "
+            "character's goal or problem."
         )
 OPENAI_TIMEOUT_SECONDS = int(os.environ.get("OPENAI_TIMEOUT_SECONDS", "30"))
 

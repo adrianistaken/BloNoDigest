@@ -67,7 +67,7 @@
           {% endfor %}
         </div>
         <div class="quick-description-tools">
-          <button type="button" class="js-ai-shorten quick-quiet-button" data-source="#{{ form.editorial_description.id_for_label }}" data-target="#{{ form.editorial_description.id_for_label }}" data-success-message="Draft ready. Review it, then create the event."><span aria-hidden="true">✦</span> <span class="js-ai-label">Shorten with AI</span></button>
+          <button type="button" class="js-ai-shorten quick-quiet-button" data-source="#{{ form.editorial_description.id_for_label }}" data-target="#{{ form.editorial_description.id_for_label }}"><span aria-hidden="true">✦</span> <span class="js-ai-label">Shorten with AI</span></button>
           <span class="js-ai-status hidden" role="status" aria-live="polite"></span>
         </div>
         <p class="quick-form-note">Dates use {{ region.timezone }}. New events appear in future drafts.</p>

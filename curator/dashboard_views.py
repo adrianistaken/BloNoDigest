@@ -384,19 +384,18 @@ def quick_event_draft(request):
 @require_POST
 def shorten_description(request):
     description = request.POST.get("description", "").strip()
-    source_description = request.POST.get("source_description", "").strip()
     if not description:
         return JsonResponse({"error": "Add a description before shortening it."}, status=400)
-    if max(len(description), len(source_description)) > 20_000:
+    if len(description) > 20_000:
         return JsonResponse(
             {"error": "This description is too long to shorten. Trim it below 20,000 characters."},
             status=400,
         )
     try:
-        draft = shorten_event_description(description, source_description=source_description)
+        draft = shorten_event_description(description)
     except AIShorteningError as exc:
         return JsonResponse({"error": str(exc)}, status=503)
-    return JsonResponse(draft)
+    return JsonResponse({"description": draft})
 
 
 @staff_member_required

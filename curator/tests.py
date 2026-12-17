@@ -1,4 +1,3 @@
-import json
 from datetime import date, datetime, time, timedelta
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
@@ -1823,35 +1822,25 @@ class AIShorteningTests(TestCase):
             self.client.post(self.url, {"description": "x" * 20_001}).status_code,
             400,
         )
-        self.assertEqual(
-            self.client.post(self.url, {"description": "Event details.", "source_description": "x" * 20_001}).status_code,
-            400,
-        )
 
     @patch("curator.dashboard_views.shorten_event_description")
-    def test_returns_editable_shortened_copy(self, shorten):
-        shorten.return_value = {
-            "description": "Browse local food vendors downtown. There'll be live music and family activities throughout the day.",
-            "warnings": ["The listing gives two different registration deadlines."],
-        }
+    def test_returns_only_a_blurb_from_the_editor_description(self, shorten):
+        shorten.return_value = "Watch a hockey game, then stay to skate with the players."
         self.client.login(username="ai-editor", password="pass12345")
 
         response = self.client.post(
             self.url,
             {
-                "description": "Live music and food downtown.",
-                "source_description": "Original listing with event details.",
+                "description": "The hockey game includes a postgame skate with the players.",
+                "source_description": "Bags are subject to search at the venue.",
             },
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), shorten.return_value)
-        shorten.assert_called_once_with(
-            "Live music and food downtown.",
-            source_description="Original listing with event details.",
-        )
+        self.assertEqual(response.json(), {"description": shorten.return_value})
+        shorten.assert_called_once_with("The hockey game includes a postgame skate with the players.")
 
-    def test_focused_event_renders_source_and_ai_review_control(self):
+    def test_focused_event_renders_source_and_ai_shortening_control(self):
         region = make_region()
         event = Event.objects.create(
             region=region,
@@ -1868,7 +1857,7 @@ class AIShorteningTests(TestCase):
         self.assertContains(response, "Shorten with AI")
         self.assertContains(response, f'data-source="#id_event-{event.pk}-editorial_description"')
         self.assertNotContains(response, 'data-source=".js-ai-source"')
-        self.assertContains(response, 'data-listing-source=".js-ai-source"')
+        self.assertContains(response, 'data-fallback-source=".js-ai-source"')
         self.assertContains(response, '<span class="js-ai-source">A much longer source description.</span>', html=True)
         self.assertContains(response, "A much longer source description.")
         self.assertContains(response, "Newsletter copy")
@@ -1953,13 +1942,13 @@ class AIShorteningTests(TestCase):
     )
     @patch("curator.ai.requests.post")
     def test_openai_request_is_server_side_and_reads_response_text(self, post):
-        draft = {"description": "A crisp newsletter description.", "warnings": []}
+        draft = "A crisp newsletter description."
         post.return_value.json.return_value = {
             "output": [
                 {
                     "type": "message",
                     "content": [
-                        {"type": "output_text", "text": json.dumps(draft)}
+                        {"type": "output_text", "text": draft}
                     ],
                 }
             ]
@@ -1974,46 +1963,20 @@ class AIShorteningTests(TestCase):
         self.assertEqual(request.kwargs["json"]["reasoning"], {"effort": "none"})
         self.assertEqual(request.kwargs["json"]["input"], "Long promotional source copy.")
         self.assertTrue(request.kwargs["json"]["instructions"].startswith("Write concise copy."))
-        self.assertEqual(
-            request.kwargs["json"]["text"]["format"]["schema"]["required"],
-            ["description", "warnings"],
-        )
+        self.assertNotIn("text", request.kwargs["json"])
         self.assertFalse(request.kwargs["json"]["store"])
         self.assertEqual(request.kwargs["timeout"], 12)
 
     @override_settings(OPENAI_API_KEY="test-key")
     @patch("curator.ai.requests.post")
-    def test_openai_can_return_an_accuracy_warning_without_a_blurb(self, post):
+    def test_missing_or_incomplete_ai_drafts_are_rejected(self, post):
         self.client.force_login(self.user)
-        draft = {"description": "", "warnings": ["Check which event this listing refers to."]}
-        post.return_value.json.return_value = {"output_text": json.dumps(draft)}
-
-        response = self.client.post(self.url, {
-            "description": "The market is this Saturday.",
-            "source_description": "The market is canceled. The market is still on this Saturday.",
-        })
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), draft)
-        self.assertEqual(json.loads(post.call_args.kwargs["json"]["input"]), {
-            "description": "The market is this Saturday.",
-            "original_listing": "The market is canceled. The market is still on this Saturday.",
-        })
-
-    @override_settings(OPENAI_API_KEY="test-key")
-    @patch("curator.ai.requests.post")
-    def test_incomplete_ai_response_is_rejected(self, post):
-        self.client.force_login(self.user)
-        post.return_value.json.return_value = {
-            "status": "incomplete",
-            "output_text": '{"description": "An unfinished draft", "warnings": []}',
-        }
-
-        with self.assertLogs("curator.ai", level="WARNING"):
-            response = self.client.post(self.url, {"description": "Long event description."})
-
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json(), {"error": "OpenAI returned an unreadable draft. Try again."})
+        for payload in ({"output_text": ""}, {"status": "incomplete", "output_text": "An unfinished draft"}):
+            with self.subTest(payload=payload), self.assertLogs("curator.ai", level="WARNING"):
+                post.return_value.json.return_value = payload
+                response = self.client.post(self.url, {"description": "Long event description."})
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json(), {"error": "OpenAI returned an unreadable draft. Try again."})
 
     @override_settings(OPENAI_API_KEY="test-key")
     @patch("curator.ai.requests.post")

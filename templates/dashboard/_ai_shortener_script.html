@@ -16,7 +16,7 @@
       const status = scope.querySelector(".js-ai-status");
       const label = button.querySelector(".js-ai-label");
       const originalLabel = label.textContent;
-      const listing = button.dataset.listingSource && scope.querySelector(button.dataset.listingSource);
+      const listing = button.dataset.fallbackSource && scope.querySelector(button.dataset.fallbackSource);
       const listingText = listing?.textContent?.trim() || "";
       const fieldText = (source?.value ?? source?.textContent ?? "").trim();
       const previous = drafts.get(button);
@@ -27,7 +27,7 @@
 
       const showStatus = (message, tone = "text-slate-500") => {
         status.textContent = message;
-        status.classList.remove("hidden", "text-slate-500", "text-amber-700", "text-red-700");
+        status.classList.remove("hidden", "text-slate-500", "text-red-700");
         status.classList.add(tone);
       };
 
@@ -43,9 +43,6 @@
       try {
         const body = new FormData();
         body.append("description", sourceText);
-        if (listingText && listingText !== sourceText) {
-          body.append("source_description", listingText);
-        }
         const response = await fetch(endpoint, {
           method: "POST",
           headers: {"X-CSRFToken": csrfToken},
@@ -54,20 +51,13 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "AI shortening failed. Try again.");
 
-        if (result.description) {
-          target.value = result.description;
-          drafts.set(button, {description: target.value.trim(), sourceText});
-          target.dispatchEvent(new Event("input", {bubbles: true}));
-          target.focus();
-          label.textContent = "Regenerate";
-        } else {
-          label.textContent = originalLabel;
-        }
-        if (result.warnings?.length) {
-          showStatus("Editorial review needed. " + result.warnings.join(" "), "text-amber-700");
-        } else {
-          showStatus(button.dataset.successMessage || "Draft ready. Review it, make any edits, then save changes.");
-        }
+        if (!result.description) throw new Error("AI returned an empty draft. Try again.");
+        target.value = result.description;
+        drafts.set(button, {description: target.value.trim(), sourceText});
+        target.dispatchEvent(new Event("input", {bubbles: true}));
+        target.focus();
+        label.textContent = "Regenerate";
+        showStatus("Draft ready.");
       } catch (error) {
         showStatus(error.message || "AI shortening failed. Try again.", "text-red-700");
         label.textContent = originalLabel;
