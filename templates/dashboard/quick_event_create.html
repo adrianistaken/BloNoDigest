@@ -39,7 +39,7 @@
             <label>Search title<input name="q" type="search" placeholder="Event title"></label>
             <label>Date within week<input name="week" type="date"></label>
             <label>Approval<select name="status"><option value="">All statuses</option><option value="approved">Approved</option><option value="not_approved">Not approved</option></select></label>
-            <button type="reset" class="quick-quiet-button">Recent events</button>
+            <button type="reset" id="copy-clear-filters" class="quick-quiet-button" disabled>Clear filters</button>
           </form>
           <p id="copy-status" class="quick-inline-status" role="status" aria-live="polite"></p>
           <ul id="copy-results"></ul>

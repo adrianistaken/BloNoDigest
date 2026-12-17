@@ -8,17 +8,24 @@
   const pagination = document.getElementById('copy-pagination');
   const previous = document.getElementById('copy-prev');
   const next = document.getElementById('copy-next');
-  const titleSearch = filters.elements.q;
+  const clearFilters = document.getElementById('copy-clear-filters');
+  const {q: titleSearch, week, status: approval} = filters.elements;
   let page = 1;
   let requestId = 0;
   let loaded = false;
   let searchTimer;
+  function updateClearButton() {
+    clearFilters.disabled = !titleSearch.value && !week.value && !approval.value;
+  }
   function scheduleLoad() {
+    updateClearButton();
     requestId++;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => load(), 300);
   }
   async function load(requestedPage = 1) {
+    clearTimeout(searchTimer);
+    updateClearButton();
     const currentRequest = ++requestId;
     const params = new URLSearchParams(new FormData(filters));
     params.set('page', requestedPage);
@@ -32,7 +39,9 @@
       if (!response.ok) throw new Error(data.error || 'Could not load events. Try again.');
       page = data.page;
       loaded = true;
-      status.textContent = data.count ? data.count + ' events found. Select one to fill the form.' : 'No events match these filters.';
+      status.textContent = data.count
+        ? `${data.count} ${data.count === 1 ? 'event' : 'events'} found. Most recently added first.`
+        : 'No events match these filters.';
       const newRows = document.createDocumentFragment();
       for (const event of data.events) {
         const row = document.createElement('li');
@@ -65,6 +74,7 @@
         newRows.append(row);
       }
       results.replaceChildren(newRows);
+      results.scrollTop = 0;
       pagination.hidden = data.pages <= 1;
       previous.disabled = page <= 1;
       next.disabled = page >= data.pages;
@@ -78,8 +88,8 @@
   picker.addEventListener('toggle', () => { if (picker.open && !loaded) load(); });
   filters.addEventListener('submit', event => { event.preventDefault(); load(); });
   titleSearch.addEventListener('input', scheduleLoad);
-  filters.elements.week.addEventListener('change', () => { clearTimeout(searchTimer); load(); });
-  filters.elements.status.addEventListener('change', () => { clearTimeout(searchTimer); load(); });
+  week.addEventListener('change', () => load());
+  approval.addEventListener('change', () => load());
   filters.addEventListener('reset', () => {
     clearTimeout(searchTimer);
     setTimeout(() => load(), 0);

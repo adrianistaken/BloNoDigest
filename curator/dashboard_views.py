@@ -274,8 +274,6 @@ def quick_event_choices(request):
             except (ValueError, OverflowError):
                 return JsonResponse({"error": "Choose a valid date within the week."}, status=400)
             events = events.filter(starts_at__gte=start_at, starts_at__lt=end_at)
-        elif not status and not query:
-            events = events.filter(starts_at__lt=timezone.now())
         if status == "approved":
             events = events.filter(status=Event.Status.APPROVED)
         elif status == "not_approved":
@@ -284,7 +282,7 @@ def quick_event_choices(request):
             return JsonResponse({"error": "Choose a valid approval status."}, status=400)
         if query:
             events = events.filter(Q(canonical_title__icontains=query) | Q(editorial_title__icontains=query))
-        page = Paginator(events.order_by("-starts_at", "-pk"), 20).get_page(request.GET.get("page"))
+        page = Paginator(events.order_by("-created_at", "-pk"), 20).get_page(request.GET.get("page"))
         results = []
         for event in page:
             copy = DigestEvent(event=event)
