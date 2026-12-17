@@ -1,5 +1,6 @@
 import base64
 import json
+from datetime import datetime, timezone
 from io import BytesIO
 from unittest.mock import Mock, patch
 
@@ -101,6 +102,41 @@ class QuickEventAITests(TestCase):
                     self.assertNotIn('editorial_description', response.json()['fields'])
         self.assertEqual(post.call_count, 6)
         self.assertEqual(Event.objects.count(), count)
+
+    @patch('curator.dashboard_views.timezone.now', return_value=datetime(2026, 12, 21, 4, 30, tzinfo=timezone.utc))
+    @patch('curator.ai.requests.post')
+    def test_screenshot_combined_weekday_and_time_uses_regions_local_date(self, post, now):
+        self.client.force_login(self.user)
+        fields = {**self.fields, 'start_date': '', 'editorial_time': 'Sunday at 3pm'}
+        post.return_value = Mock(json=lambda: {'output_text': json.dumps({**fields, 'warnings': []})})
+
+        response = self.client.post(self.url, {'source_image': self.screenshot()})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['fields'], {**fields, 'start_date': '2026-12-20', 'editorial_time': '3pm'})
+        self.assertEqual(response.json()['warnings'], [])
+
+    @patch('curator.ai.requests.post')
+    def test_draft_date_and_time_are_separated_without_overriding_calendar_dates(self, post):
+        cases = [
+            ('Sunday', '3:00 PM', '2027-01-03', '3pm'),
+            ('', 'Sun., 2:00–5:00 PM CST', '2027-01-03', '2-5pm CST'),
+            ('', 'Doors 3:00 PM on this Sunday', '2027-01-03', 'Doors 3pm'),
+            ('', 'Sunday', '2027-01-03', ''),
+            ('2027-01-10', 'Sunday at 3pm', '2027-01-10', '3pm'),
+            ('', 'Sunday, 1/10', '', 'Sunday, 1/10'),
+            ('', 'Saturday 2pm, Sunday 3pm', '', 'Saturday 2pm, Sunday 3pm'),
+            ('', '3pm', '', '3pm'),
+        ]
+        for start_date, editorial_time, expected_date, expected_time in cases:
+            with self.subTest(start_date=start_date, editorial_time=editorial_time):
+                fields = {**self.fields, 'start_date': start_date, 'editorial_time': editorial_time}
+                post.return_value = Mock(json=lambda: {'output_text': json.dumps({**fields, 'warnings': []})})
+
+                result = draft_quick_event('Art Fair', timezone_name='America/Chicago', today='2026-12-30')
+
+                self.assertEqual(result['fields']['start_date'], expected_date)
+                self.assertEqual(result['fields']['editorial_time'], expected_time)
 
     @patch('curator.dashboard_views.draft_quick_event')
     def test_bad_images_are_rejected_before_ai_even_with_valid_text(self, draft):
