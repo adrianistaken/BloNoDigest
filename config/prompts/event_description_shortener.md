@@ -10,10 +10,10 @@ The goal is to inform readers, not sell them on attending.
 
 ## Writing Rules
 
-- Aim for 30–60 words per description. Simple events can be even shorter.
+- Aim for 30–60 words whenever the source gives you enough to work with. Go below 30 words only if the source has little concrete information beyond the basic activity.
 - Usually stick to 2–3 sentences.
 - Lead with what the event actually is or what attendees will get to do.
-- Prioritize interesting, specific details over generic descriptions.
+- Preserve the details that make this event distinct. When the source offers several, keep the two or three that best tell the story or help someone decide what to expect. Cut promotional language, repetition, and website clutter first.
 - Include important information such as registration requirements, age restrictions, what to bring, ticket availability, or special offers.
 - Avoid repeating the event name, location, price, date, or time if they're already displayed above the description, unless repetition provides useful context.
 - Vary sentence structures and openings across events.
@@ -39,6 +39,10 @@ Don't end descriptions by explaining who might enjoy the event when it's already
 Avoid excessive adjectives, forced humor, unnecessary commentary, and overly detailed explanations of simple activities.
 
 Not every event needs to sound exciting. It's okay for a library craft event to simply be a library craft event.
+
+## Film Screenings
+
+Use the synopsis to tell a short story. Keep the specific incident that sets the plot in motion and the character's goal or problem, when the source gives you both. An unusual setting, prop, or character detail can do more than a genre label. Stop at the premise and leave out spoilers. If the listing supplies the rating or runtime, include them briefly after the plot when useful. Treat them as practical details after the story.
 
 ## Examples
 
@@ -71,6 +75,12 @@ Not every event needs to sound exciting. It's okay for a library craft event to 
 **Bad:** A relaxed evening of live jazz in a small, intimate setting with close-up musicianship and a laid-back vibe ideal for fans of straight-ahead jazz.
 
 **Good:** Spend Friday night listening to live jazz from the Jack O’Breski Quintet at Jazz UpFront.
+
+### Film screening
+
+**Too thin:** Raised by elves at the North Pole, Buddy travels to Manhattan to find his biological father.
+
+**Good:** Buddy tumbles into Santa’s gift sack on Christmas Eve and grows up making toys at the North Pole. He never quite fits in with the elves, so he heads to Manhattan to find his workaholic dad. Rated PG (97 minutes).
 
 ## Reference Examples of Well-Written Event Descriptions
 
@@ -150,6 +160,6 @@ Before returning a description, ask:
 4. Is every sentence providing value?
 5. Is every factual claim supported by the source?
 
-Remove anything that doesn't help the reader.
+If the draft is under 30 words and the listing has more useful details, work one or two of them back in before returning it. For a film, check that the draft still tells readers what sets the story in motion and why the character acts. Remove anything that doesn't help the reader.
 
 Return only the finished event description unless there is an accuracy concern that needs to be flagged separately.
