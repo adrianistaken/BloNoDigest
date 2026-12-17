@@ -32,7 +32,7 @@
         <label class="wide">Description{{ copy_form.editorial_description }}</label>
       </div>
       <div class="event-action-row">
-        <button type="button" class="dash-button secondary js-ai-shorten" data-target="#{{ copy_form.editorial_description.id_for_label }}" data-source="#{{ copy_form.editorial_description.id_for_label }}" data-fallback-source=".js-ai-source" data-success-message="Draft ready. Review it, then save."><span aria-hidden="true">✦</span> <span class="js-ai-label">Shorten with AI</span></button>
+        <button type="button" class="dash-button secondary js-ai-shorten" data-target="#{{ copy_form.editorial_description.id_for_label }}" data-source="#{{ copy_form.editorial_description.id_for_label }}" data-listing-source=".js-ai-source" data-success-message="Draft ready. Review it, then save."><span aria-hidden="true">✦</span> <span class="js-ai-label">Shorten with AI</span></button>
         <button class="dash-button {% if event.status != 'approved' %}secondary{% endif %}" type="submit" name="action" value="save_copy">Save copy</button>
         {% if event.status != 'approved' %}<button class="dash-button event-approve-button" type="submit" name="action" value="approve">Approve &amp; save</button>{% endif %}
         <button class="dash-button event-reject-button" type="submit" name="action" value="reject" formnovalidate>Reject</button>

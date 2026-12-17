@@ -109,7 +109,7 @@ body.dashboard{margin:0;min-height:100vh;background:var(--d-bg);color:var(--d-in
 .quick-field textarea{min-height:106px;resize:vertical}
 .quick-field-error{margin:4px 0 0;font-size:11px}
 .quick-description-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px}
-.quick-description-tools .js-ai-status{font-size:11px;color:var(--d-muted)}
+.quick-description-tools .js-ai-status{font-size:11px}
 .quick-description-tools .js-ai-status.hidden{display:none}
 .quick-form-note{margin:13px 0 0;font-size:11px;color:var(--d-muted)}
 .quick-form-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:13px;padding-top:13px;border-top:1px solid var(--d-line)}

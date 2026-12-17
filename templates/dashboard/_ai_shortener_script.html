@@ -2,6 +2,7 @@
 (() => {
   const endpoint = "{% url 'dashboard:shorten_description' %}";
   const csrfToken = document.querySelector("input[name='csrfmiddlewaretoken']")?.value;
+  const drafts = new WeakMap();
 
   document.addEventListener("click", async (event) => {
       const button = event.target.closest(".js-ai-shorten");
@@ -15,39 +16,36 @@
       const status = scope.querySelector(".js-ai-status");
       const label = button.querySelector(".js-ai-label");
       const originalLabel = label.textContent;
-      let sourceText = (source?.value ?? source?.textContent ?? "").trim();
-      if (!sourceText && button.dataset.fallbackSource) {
-        const fallback = scope.querySelector(button.dataset.fallbackSource);
-        sourceText = (fallback?.value ?? fallback?.textContent ?? "").trim();
-      }
+      const listing = button.dataset.listingSource && scope.querySelector(button.dataset.listingSource);
+      const listingText = listing?.textContent?.trim() || "";
+      const fieldText = (source?.value ?? source?.textContent ?? "").trim();
+      const previous = drafts.get(button);
+      // Regenerate from the same input when the draft has not been edited.
+      const sourceText = previous && fieldText === previous.description
+        ? previous.sourceText
+        : fieldText || listingText;
 
-      const showStatus = (message, isError = false) => {
+      const showStatus = (message, tone = "text-slate-500") => {
         status.textContent = message;
-        status.classList.remove("hidden", "border-green-200", "bg-green-50", "text-green-800", "border-red-200", "bg-red-50", "text-red-700", "text-slate-500");
-        if (status.classList.contains("rounded")) {
-          status.classList.add(...(isError
-            ? ["border-red-200", "bg-red-50", "text-red-700"]
-            : ["border-green-200", "bg-green-50", "text-green-800"]));
-        } else {
-          status.classList.add(isError ? "text-red-700" : "text-slate-500");
-        }
+        status.classList.remove("hidden", "text-slate-500", "text-amber-700", "text-red-700");
+        status.classList.add(tone);
       };
 
       if (!sourceText || !target) {
-        showStatus("Add a description before shortening it.", true);
+        showStatus("Add a description before shortening it.", "text-red-700");
         return;
       }
 
       button.disabled = true;
       label.textContent = "Shortening…";
-      if (status) {
-        status.textContent = "Creating an editable draft…";
-        status.classList.remove("hidden");
-      }
+      showStatus("Creating an editable draft…");
 
       try {
         const body = new FormData();
         body.append("description", sourceText);
+        if (listingText && listingText !== sourceText) {
+          body.append("source_description", listingText);
+        }
         const response = await fetch(endpoint, {
           method: "POST",
           headers: {"X-CSRFToken": csrfToken},
@@ -56,13 +54,22 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "AI shortening failed. Try again.");
 
-        target.value = result.description;
-        target.dispatchEvent(new Event("input", {bubbles: true}));
-        target.focus();
-        showStatus(button.dataset.successMessage || "Draft ready. Review it, make any edits, then save changes.");
-        label.textContent = "Regenerate";
+        if (result.description) {
+          target.value = result.description;
+          drafts.set(button, {description: target.value.trim(), sourceText});
+          target.dispatchEvent(new Event("input", {bubbles: true}));
+          target.focus();
+          label.textContent = "Regenerate";
+        } else {
+          label.textContent = originalLabel;
+        }
+        if (result.warnings?.length) {
+          showStatus("Editorial review needed. " + result.warnings.join(" "), "text-amber-700");
+        } else {
+          showStatus(button.dataset.successMessage || "Draft ready. Review it, make any edits, then save changes.");
+        }
       } catch (error) {
-        showStatus(error.message || "AI shortening failed. Try again.", true);
+        showStatus(error.message || "AI shortening failed. Try again.", "text-red-700");
         label.textContent = originalLabel;
       } finally {
         button.disabled = false;

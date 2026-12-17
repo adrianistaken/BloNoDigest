@@ -177,8 +177,10 @@ if not OPENAI_EVENT_SHORTEN_INSTRUCTIONS:
         )
     except OSError:
         OPENAI_EVENT_SHORTEN_INSTRUCTIONS = (
-            "Rewrite the supplied event description as one or two factual, conversational "
-            "newsletter sentences. Return only the finished blurb."
+            "Write a factual, conversational BloNo Digest event description. "
+            "Aim for 30–60 words in two or three sentences, with shorter descriptions "
+            "for simple events. Lead with what attendees will do and preserve important "
+            "restrictions. Flag conflicting details for editorial review."
         )
 OPENAI_TIMEOUT_SECONDS = int(os.environ.get("OPENAI_TIMEOUT_SECONDS", "30"))
 
