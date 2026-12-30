@@ -151,10 +151,11 @@ def generate_digest_issue(region_slug, start_date=None):
     # Approval is the inclusion decision; scores only determine weekend ordering.
     weekend_events, next_week_events = selected_events_for_issue(region, friday, sunday)
 
-    date_range = f"{friday:%B %-d} to {sunday:%-d}" if friday.month == sunday.month else f"{friday:%B %-d} to {sunday:%B %-d}"
+    end_date = str(sunday.day) if friday.month == sunday.month else f"{sunday:%B} {sunday.day}"
+    date_range = f"{friday:%B} {friday.day} to {end_date}"
     issue = DigestIssue.objects.create(
         region=region,
-        title=f"{region.name} Weekend Digest: {friday:%b %-d}–{sunday:%-d}",
+        title=f"{region.name} Weekend Digest: {friday:%b} {friday.day}–{sunday.day}",
         subject_line=f"Bloomington-Normal weekend events: {date_range}",
         intro_text="Here are a few things worth leaving the house for.",
         status=DigestIssue.Status.DRAFT,

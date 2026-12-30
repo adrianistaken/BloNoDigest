@@ -11,6 +11,7 @@ from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from .emails import render_digest, send_welcome_email
@@ -74,10 +75,21 @@ def thanks(request):
     return render(request, "curator/thanks.html")
 
 
+@csrf_exempt
 @require_http_methods(["GET", "POST"])
 def unsubscribe(request, token):
-    """GET shows a confirmation page; only an explicit POST unsubscribes.
-    (Also protects against mail scanners that prefetch every link.)"""
+    """Mail clients send an RFC 8058 POST without browser cookies or a CSRF token."""
+    if request.method == "POST" and request.POST.get("List-Unsubscribe") == "One-Click":
+        subscriber = get_object_or_404(Subscriber, unsubscribe_token=token)
+        if subscriber.status == Subscriber.Status.ACTIVE:
+            subscriber.unsubscribe()
+        return HttpResponse()
+    return _unsubscribe_confirmation(request, token)
+
+
+@csrf_protect
+def _unsubscribe_confirmation(request, token):
+    """A link preview only shows the confirmation page."""
     if token == "test-token":
         return render(request, "curator/unsubscribe.html", {"is_test": True})
     subscriber = get_object_or_404(Subscriber, unsubscribe_token=token)

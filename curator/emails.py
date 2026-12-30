@@ -1,7 +1,7 @@
 """Digest email rendering and sending (spec §21).
 
 Each subscriber gets an individually rendered message so their unsubscribe
-token link is personal. Console backend in dev, SMTP provider in prod.
+token link is personal. Console backend in dev, Resend or SMTP in prod.
 """
 
 import logging
@@ -167,6 +167,16 @@ def render_digest(issue, unsubscribe_url, web_version=False):
     return html, text
 
 
+def _unsubscribe_headers(unsubscribe_url):
+    # RFC 8058 requires HTTPS. Admin previews use a non-subscriber test link.
+    if not unsubscribe_url.startswith("https://") or unsubscribe_url.endswith("/test-token/"):
+        return {}
+    return {
+        "List-Unsubscribe": f"<{unsubscribe_url}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    }
+
+
 def _send_one(issue, to_email, unsubscribe_url):
     html, text = render_digest(issue, unsubscribe_url)
     message = EmailMultiAlternatives(
@@ -174,6 +184,7 @@ def _send_one(issue, to_email, unsubscribe_url):
         body=text,
         from_email=settings.EMAIL_FROM_ADDRESS,
         to=[to_email],
+        headers=_unsubscribe_headers(unsubscribe_url),
     )
     message.attach_alternative(html, "text/html")
     if message.send() != 1:
@@ -274,6 +285,7 @@ def _welcome_message(to_email, unsubscribe_url):
         body=render_to_string("curator/emails/welcome.txt", context),
         from_email=settings.EMAIL_FROM_ADDRESS,
         to=[to_email],
+        headers=_unsubscribe_headers(unsubscribe_url),
     )
     message.attach_alternative(
         render_to_string("curator/emails/welcome.html", context), "text/html"

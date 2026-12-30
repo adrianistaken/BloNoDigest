@@ -447,6 +447,7 @@ class SignupTests(TestCase):
     def test_signup_creates_subscriber_and_redirects(self):
         response = self.client.post("/", {"email": "person@example.com", "website": ""})
         self.assertRedirects(response, "/thanks/")
+        self.assertContains(self.client.get("/thanks/"), "Not spam")
         subscriber = Subscriber.objects.get(email="person@example.com")
         self.assertEqual(subscriber.status, "active")
         self.assertEqual(subscriber.region, self.region)
@@ -496,6 +497,37 @@ class SignupTests(TestCase):
         self.client.post("/", {"email": "person@example.com"})
         subscriber.refresh_from_db()
         self.assertEqual(subscriber.status, "active")
+
+    @override_settings(
+        SITE_BASE_URL="https://blonodigest.com",
+        EMAIL_BACKEND="curator.email_backend.ResendAPIBackend",
+        EMAIL_PROVIDER_API_KEY="test",
+    )
+    @patch("curator.email_backend.requests.post")
+    def test_resend_one_click_unsubscribe(self, send):
+        self.client.post("/", {"email": "person@example.com"})
+        subscriber = Subscriber.objects.get()
+        path = f"/unsubscribe/{subscriber.unsubscribe_token}/"
+        issue = generate_digest_issue(self.region.slug)
+        self.assertEqual(send_digest(issue), (1, 0))
+        self.assertEqual(send.call_count, 2)
+        for call in send.call_args_list:
+            headers = call.kwargs["json"]["headers"]
+            self.assertEqual(headers["List-Unsubscribe"], f"<https://blonodigest.com{path}>")
+            self.assertEqual(headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click")
+
+        client = Client(enforce_csrf_checks=True)
+        self.assertContains(client.get(path), "Yes, unsubscribe me")
+        self.assertEqual(client.post(path).status_code, 403)
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, "active")
+        response = client.post(
+            path, "List-Unsubscribe=One-Click", content_type="application/x-www-form-urlencoded"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"")
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, "unsubscribed")
 
     def test_test_email_unsubscribe_link_is_safe_preview(self):
         subscriber = Subscriber.objects.create(region=self.region, email="preview@example.com")

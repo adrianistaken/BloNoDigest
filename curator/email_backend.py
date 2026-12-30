@@ -28,6 +28,8 @@ class ResendAPIBackend(BaseEmailBackend):
                 "subject": message.subject,
                 "text": message.body,
             }
+            if message.extra_headers:
+                payload["headers"] = message.extra_headers
             for content, mimetype in getattr(message, "alternatives", None) or []:
                 if mimetype == "text/html":
                     payload["html"] = content
