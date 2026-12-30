@@ -1,6 +1,6 @@
-One last step.
+You're almost there!
 
-Confirm your subscription to get Bloomington-Normal weekend plans every Thursday.
+Confirm your subscription to get Bloomington-Normal weekend plans every week.
 
 Confirm my subscription:
 {{ confirm_url }}
