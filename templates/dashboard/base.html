@@ -21,6 +21,7 @@
       <a href="{% url 'dashboard:digests' %}" {% if page == 'digests' or page == 'digest_detail' %}aria-current="page"{% endif %}>Drafts</a>
       <a href="{% url 'dashboard:sources' %}" {% if page == 'sources' or page == 'import_runs' %}aria-current="page"{% endif %}>Sources</a>
       <a href="{% url 'dashboard:subscribers' %}" {% if page == 'subscribers' %}aria-current="page"{% endif %}>Subscribers</a>
+      <a href="{% url 'dashboard:previews' %}" {% if page == 'previews' %}aria-current="page"{% endif %}>Previews</a>
     </nav>
     <div class="dashboard-header-end"><a class="subscriber-shortcut" href="{% url 'dashboard:subscribers' %}"><strong>{{ dashboard_active_subscribers }}</strong><span>active subscribers</span></a><details class="dashboard-more"><summary aria-label="More links">⋯</summary><div class="dashboard-more-menu"><a href="/" target="_blank" rel="noopener">Public site ↗</a><a href="/django-admin/">Django admin</a></div></details></div>
   </div></header>

@@ -1539,6 +1539,32 @@ class AutomationPanelTests(TestCase):
     },
 )
 class DashboardAuthTests(TestCase):
+    def test_page_previews_are_staff_only_and_use_sample_data(self):
+        region = make_region()
+        Subscriber.objects.create(region=region, email="private@example.com")
+        index = "/admin-dashboard/previews/"
+        self.assertEqual(self.client.get(index).status_code, 302)
+        self.assertEqual(self.client.get(index + "unsubscribe/").status_code, 302)
+        self.client.force_login(User.objects.create_user("reviewer", is_staff=True))
+        dashboard = self.client.get(index)
+        self.assertContains(dashboard, "You’re in")
+        self.assertContains(dashboard, "Confirmation email")
+        for page, expected in (
+            ("thanks", "You're in."),
+            ("confirmation-email", "You're almost there!"),
+            ("unsubscribe", "reader@example.com"),
+            ("unsubscribed", "You're unsubscribed."),
+            ("already-unsubscribed", "Already unsubscribed."),
+        ):
+            response = self.client.get(f"{index}{page}/")
+            self.assertContains(response, expected)
+            self.assertNotContains(response, "private@example.com")
+            self.assertIn("form-action 'none'", response["Content-Security-Policy"])
+        self.assertEqual(self.client.post(index + "unsubscribe/").status_code, 405)
+        self.assertEqual(self.client.get(index + "unknown/").status_code, 404)
+        self.assertEqual(Subscriber.objects.get().status, Subscriber.Status.ACTIVE)
+        self.assertEqual(len(mail.outbox), 0)
+
     def test_send_one_records_real_delivery_and_skips_repeat(self):
         region = make_region()
         issue = generate_digest_issue(region.slug)

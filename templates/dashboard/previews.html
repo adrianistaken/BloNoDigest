@@ -1,0 +1,53 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Previews — BN Digest Admin{% endblock %}
+{% block content %}
+<div class="dash-heading">
+  <div>
+    <h1>Previews</h1>
+    <p class="dash-subtitle">View pages and emails without sending anything or changing a subscription.</p>
+  </div>
+</div>
+<section class="dash-panel preview-panel">
+  <div class="preview-toolbar">
+    <label for="preview-page">Page or email</label>
+    <select id="preview-page" aria-label="Page or email">
+      {% for group, pages in groups.items %}
+        <optgroup label="{{ group }}">
+          {% for page, label in pages.items %}
+            <option value="{% url 'dashboard:page_preview' page %}" {% if page == 'thanks' %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </optgroup>
+      {% endfor %}
+    </select>
+    <div class="dash-tabs" role="group" aria-label="Preview width">
+      <button class="dash-tab" type="button" aria-pressed="true" data-size="desktop">Desktop</button>
+      <button class="dash-tab" type="button" aria-pressed="false" data-size="mobile">Mobile</button>
+    </div>
+    <a id="preview-full" target="_blank" rel="noopener" href="{% url 'dashboard:page_preview' 'thanks' %}">Open full size ↗</a>
+  </div>
+  <div class="preview-canvas">
+    <iframe id="page-preview" title="You’re in" src="{% url 'dashboard:page_preview' 'thanks' %}" sandbox="allow-scripts"></iframe>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  const pagePicker = document.getElementById('preview-page');
+  const frame = document.getElementById('page-preview');
+  const fullSize = document.getElementById('preview-full');
+  const sizeButtons = document.querySelectorAll('.preview-toolbar [data-size]');
+  function showPreview() {
+    frame.title = pagePicker.selectedOptions[0].text;
+    fullSize.href = pagePicker.value;
+    if (frame.src !== fullSize.href) frame.src = fullSize.href;
+  }
+  pagePicker.addEventListener('change', showPreview);
+  showPreview();
+  sizeButtons.forEach(button => {
+    button.addEventListener('click', () => {
+      frame.classList.toggle('mobile', button.dataset.size === 'mobile');
+      sizeButtons.forEach(item => item.setAttribute('aria-pressed', item === button));
+    });
+  });
+</script>
+{% endblock %}

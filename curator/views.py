@@ -116,11 +116,14 @@ def confirm_subscription(request, token):
     return response
 
 
-def thanks(request):
-    latest = DigestIssue.objects.filter(status=DigestIssue.Status.SENT).order_by(
+def latest_sent_issue():
+    return DigestIssue.objects.filter(status=DigestIssue.Status.SENT).order_by(
         "-target_start_date", "-sent_at"
     ).first()
-    return render(request, "curator/thanks.html", {"latest": latest})
+
+
+def thanks(request):
+    return render(request, "curator/thanks.html", {"latest": latest_sent_issue()})
 
 
 @csrf_exempt
@@ -188,11 +191,7 @@ def issue_page(request, issue_date):
 
 def preview_latest(request):
     """Legacy hidden preview URL — now just points at the newest public issue."""
-    issue = (
-        DigestIssue.objects.filter(status=DigestIssue.Status.SENT)
-        .order_by("-target_start_date", "-sent_at")
-        .first()
-    )
+    issue = latest_sent_issue()
     if issue is None and request.user.is_staff:
         issue = DigestIssue.objects.first()
     if issue is None:

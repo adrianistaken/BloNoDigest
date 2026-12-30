@@ -23,6 +23,8 @@ dashboard_patterns = (
         path("digests/<int:issue_id>/", dashboard_views.digest_detail, name="digest_detail"),
         path("digests/<int:issue_id>/preview/", dashboard_views.digest_preview, name="digest_preview"),
         path("subscribers/", dashboard_views.subscribers, name="subscribers"),
+        path("previews/", dashboard_views.previews, name="previews"),
+        path("previews/<slug:page>/", dashboard_views.page_preview, name="page_preview"),
     ],
     "dashboard",
 )

@@ -15,7 +15,7 @@ from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 from django.forms.utils import from_current_timezone
 from django.db.models import Count, Prefetch, Q
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -25,8 +25,8 @@ from django.views.decorators.http import require_GET, require_POST
 from .ai import AIShorteningError, shorten_event_description, draft_quick_event
 from .automations import get_automations
 from .digests import draft_event_changes, duplicate_digest_issue, generate_digest_issue, sync_digest_issue, upcoming_weekend
-from .emails import failed_digest_subscribers, retry_failed_digest, email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_confirmation_email
-from .forms import EventCopyForm, EventForm, ManualEventForm, QuickEventDraftForm, QuickEventForm, ReviewEventCopyForm
+from .emails import confirmation_message, failed_digest_subscribers, retry_failed_digest, email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_confirmation_email
+from .forms import EventCopyForm, EventForm, ManualEventForm, QuickEventDraftForm, QuickEventForm, ReviewEventCopyForm, SignupForm
 from .ingest.dedupe import duplicate_group_key
 from .ingest.score import score_event
 from .ingest.importer import import_source
@@ -668,6 +668,72 @@ def digest_preview(request, issue_id):
     return HttpResponse(html)
 
 
+PREVIEW_GROUPS = {
+    "Signup": {
+        "landing": "Home page",
+        "check-email": "Check your inbox",
+        "confirmation-email": "Confirmation email",
+        "confirm": "Confirm your subscription",
+        "thanks": "You’re in",
+        "expired": "Expired confirmation link",
+    },
+    "Unsubscribe": {
+        "unsubscribe": "Unsubscribe confirmation",
+        "unsubscribed": "You’re unsubscribed",
+        "already-unsubscribed": "Already unsubscribed",
+        "invalid-link": "Broken unsubscribe link",
+    },
+    "Issues": {
+        "archive": "Past issues",
+        "latest": "Latest issue",
+    },
+}
+
+
+@staff_member_required
+@require_GET
+def previews(request):
+    return render(request, "dashboard/previews.html", {"groups": PREVIEW_GROUPS})
+
+
+@staff_member_required
+@require_GET
+@xframe_options_sameorigin
+def page_preview(request, page):
+    """Render the public templates with sample data and no signup or send actions."""
+    sample = Subscriber(email="reader@example.com")
+    if page == "landing":
+        response = render(request, "curator/landing.html", {"form": SignupForm()})
+    elif page == "check-email":
+        response = views.check_email(request)
+    elif page == "confirmation-email":
+        message = confirmation_message(sample.email, "test-token")
+        response = HttpResponse(message.alternatives[0].content)
+    elif page in ("confirm", "expired"):
+        response = render(request, "curator/confirm.html", {"valid": page == "confirm"})
+    elif page == "thanks":
+        response = views.thanks(request)
+    elif page in ("unsubscribe", "unsubscribed", "already-unsubscribed", "invalid-link"):
+        if page != "unsubscribe":
+            sample.status = Subscriber.Status.UNSUBSCRIBED
+        response = render(request, "curator/unsubscribe.html", {
+            "subscriber": sample,
+            "just_unsubscribed": page == "unsubscribed",
+            "invalid_link": page == "invalid-link",
+        })
+    elif page == "archive":
+        response = views.issue_archive(request)
+    elif page == "latest":
+        latest = views.latest_sent_issue()
+        if latest is None:
+            return HttpResponse("No issues have been published yet.")
+        response = views.issue_page(request, latest.target_start_date.isoformat())
+    else:
+        raise Http404
+    response["Content-Security-Policy"] = "form-action 'none'; base-uri 'none'"
+    return response
+
+
 def _csv_text(value):
     # Keep user-supplied text from being interpreted as spreadsheet formulas.
     if value.lstrip().startswith(("=", "+", "-", "@")):
@@ -731,3 +797,4 @@ def subscribers(request):
         "dashboard/subscribers.html",
         {"counts": counts, "recent": recent},
     )
+from . import views

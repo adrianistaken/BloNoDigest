@@ -267,7 +267,7 @@ def send_digest(issue, subscriber=None):
     return sent, failed
 
 
-def _confirmation_message(to_email, token):
+def confirmation_message(to_email, token):
     path = reverse("confirm_subscription", args=[token])
     context = {
         "confirm_url": settings.SITE_BASE_URL.rstrip("/") + path,
@@ -290,7 +290,7 @@ def send_confirmation_email(subscriber):
     """Send after the pending subscription is committed."""
     def send():
         try:
-            _confirmation_message(subscriber.email, subscriber.confirmation_token).send()
+            confirmation_message(subscriber.email, subscriber.confirmation_token).send()
         except Exception:
             logger.exception("Confirmation email failed for subscriber %s", subscriber.pk)
 
@@ -301,4 +301,4 @@ def send_confirmation_email(subscriber):
 
 
 def send_test_confirmation_email(to_email):
-    return _confirmation_message(to_email, "test-token").send()
+    return confirmation_message(to_email, "test-token").send()
