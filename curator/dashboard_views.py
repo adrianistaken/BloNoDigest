@@ -1,6 +1,7 @@
 """Internal review dashboard (spec §19/§23). Staff-only, utilitarian."""
 
 import base64
+import csv
 import logging
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
@@ -667,6 +668,34 @@ def digest_preview(request, issue_id):
     return HttpResponse(html)
 
 
+def _csv_text(value):
+    # Keep user-supplied text from being interpreted as spreadsheet formulas.
+    if value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def _subscriber_csv(queryset, scope):
+    if scope == "active":
+        queryset = queryset.filter(status=Subscriber.Status.ACTIVE)
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="subscribers-{scope}.csv"'
+    response["Cache-Control"] = "private, no-store"
+    writer = csv.writer(response)
+    writer.writerow(["Email", "Status", "Signed up", "Source", "Last email"])
+    for subscriber in queryset.iterator():
+        last_email = subscriber.last_email_sent_at
+        writer.writerow([
+            _csv_text(subscriber.email),
+            subscriber.get_status_display(),
+            timezone.localtime(subscriber.subscribed_at).isoformat(timespec="seconds"),
+            _csv_text(subscriber.source),
+            timezone.localtime(last_email).isoformat(timespec="seconds") if last_email else "",
+        ])
+    return response
+
+
 @staff_member_required
 def subscribers(request):
     region = _default_region()
@@ -686,14 +715,19 @@ def subscribers(request):
                 logger.exception("Welcome test email failed")
                 messages.error(request, "Could not send the welcome test email. Check the email configuration and try again.")
         return redirect("dashboard:subscribers")
-    queryset = region.subscribers.order_by("-subscribed_at")
+    queryset = region.subscribers.order_by("-subscribed_at", "-pk")
+    export = request.GET.get("export")
+    if export in ("active", "all"):
+        return _subscriber_csv(queryset, export)
+
+    recent = Paginator(queryset, 100).get_page(request.GET.get("page"))
     counts = {
         "active": queryset.filter(status=Subscriber.Status.ACTIVE).count(),
         "unsubscribed": queryset.filter(status=Subscriber.Status.UNSUBSCRIBED).count(),
-        "total": queryset.count(),
+        "total": recent.paginator.count,
     }
     return render(
         request,
         "dashboard/subscribers.html",
-        {"counts": counts, "recent": queryset[:100]},
+        {"counts": counts, "recent": recent},
     )

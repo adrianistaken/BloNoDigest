@@ -1,7 +1,13 @@
 {% extends "dashboard/base.html" %}
 {% block title %}Subscribers — BN Digest Admin{% endblock %}
 {% block content %}
-<div class="dash-heading"><div><p class="dash-kicker">Audience</p><h1>Subscribers</h1><p class="dash-subtitle">A clear view of who is receiving the digest.</p></div></div>
+<div class="dash-heading">
+  <div><p class="dash-kicker">Audience</p><h1>Subscribers</h1><p class="dash-subtitle">A clear view of who is receiving the digest.</p></div>
+  <div class="dash-tabs">
+    <a class="dash-button secondary" href="?export=active">Export active CSV</a>
+    <a class="dash-button secondary" href="?export=all">Export all-time CSV</a>
+  </div>
+</div>
 
 <div class="dash-stat-row" aria-label="Subscriber totals">
   <div class="dash-stat"><strong>{{ counts.active }}</strong><span>Active subscribers</span></div>
@@ -10,7 +16,38 @@
 </div>
 
 <div class="subscriber-layout">
-  <section class="dash-panel subscriber-list"><div class="dash-panel-title">Recent subscribers</div><div class="dash-table-wrap"><table class="dash-table"><thead><tr><th>Email</th><th>Status</th><th>Signed up</th><th>Source</th><th>Last email</th></tr></thead><tbody>{% for subscriber in recent %}<tr><td class="subscriber-email">{{ subscriber.email }}</td><td><span class="subscriber-state {% if subscriber.status == 'active' %}active{% endif %}">{{ subscriber.get_status_display }}</span></td><td>{{ subscriber.subscribed_at|date:"M j, Y" }}</td><td>{{ subscriber.source|default:"—" }}</td><td>{{ subscriber.last_email_sent_at|date:"M j, Y"|default:"—" }}</td></tr>{% empty %}<tr><td colspan="5" class="subscriber-empty">No subscribers yet.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="dash-panel subscriber-list">
+    <div class="dash-panel-title">Recent subscribers</div>
+    <div class="dash-table-wrap">
+      <table class="dash-table">
+        <thead><tr><th>Email</th><th>Status</th><th>Signed up</th><th>Source</th><th>Last email</th></tr></thead>
+        <tbody>
+          {% for subscriber in recent %}
+            <tr>
+              <td class="subscriber-email">{{ subscriber.email }}</td>
+              <td><span class="subscriber-state {% if subscriber.status == "active" %}active{% endif %}">{{ subscriber.get_status_display }}</span></td>
+              <td>{{ subscriber.subscribed_at|date:"M j, Y, g:i A" }}</td>
+              <td>{{ subscriber.source|default:"—" }}</td>
+              <td>{{ subscriber.last_email_sent_at|date:"M j, Y"|default:"—" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="subscriber-empty">No subscribers yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if recent.has_other_pages %}
+      <nav class="subscriber-pagination" aria-label="Subscriber pages">
+        {% if recent.has_previous %}
+          <a class="dash-button secondary" href="?page={{ recent.previous_page_number }}">← Previous</a>
+        {% endif %}
+        <span>Page {{ recent.number }} of {{ recent.paginator.num_pages }}</span>
+        {% if recent.has_next %}
+          <a class="dash-button secondary" href="?page={{ recent.next_page_number }}">Next →</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  </section>
   <aside class="dash-panel subscriber-test"><div class="dash-panel-title">Welcome email</div><div class="subscriber-test-body"><p>Send yourself a test of the welcome email.</p><form method="post">{% csrf_token %}<label for="test-email" class="dash-field-label">Test address</label><input id="test-email" type="email" name="test_email" placeholder="{{ request.user.email|default:'Admin email' }}" aria-describedby="welcome-test-help"><button type="submit" class="dash-button">Send test</button></form><p id="welcome-test-help" class="subscriber-help">Leave the address blank to use your admin email. Test links show a preview and do not change a subscription.</p></div></aside>
 </div>
 {% endblock %}
