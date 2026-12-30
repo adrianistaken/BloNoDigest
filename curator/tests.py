@@ -463,7 +463,15 @@ class SignupTests(TestCase):
         self.assertIn(path, html)
         self.assertIn(path, message.body)
         self.assertNotIn("List-Unsubscribe", message.extra_headers)
-        self.assertContains(self.client.get(path), "Confirm my subscription")
+        preview = self.client.get(path)
+        self.assertContains(preview, "One last step to subscribe.")
+        self.assertContains(preview, "Confirm my subscription")
+        self.assertNotContains(preview, "requestSubmit()")
+        clicked = self.client.get(
+            path, HTTP_SEC_FETCH_USER="?1", HTTP_SEC_FETCH_MODE="navigate",
+            HTTP_SEC_FETCH_DEST="document",
+        )
+        self.assertContains(clicked, "requestSubmit()")
         subscriber.refresh_from_db()
         self.assertEqual(subscriber.status, "pending")
         self.assertRedirects(self.client.post(path), "/thanks/")
@@ -518,7 +526,8 @@ class SignupTests(TestCase):
         old_path = f"/confirm/{subscriber.confirmation_token}/"
         self.client.post(old_path)
         subscriber.refresh_from_db()
-        subscriber.unsubscribe()
+        unsubscribe_path = f"/unsubscribe/{subscriber.unsubscribe_token}/"
+        self.client.post(unsubscribe_path)
         self.signup()
         self.assertEqual(len(mail.outbox), 2)
         self.client.post(old_path)
@@ -528,6 +537,8 @@ class SignupTests(TestCase):
         subscriber.refresh_from_db()
         self.assertEqual(subscriber.status, "active")
         self.assertIsNone(subscriber.unsubscribed_at)
+        self.assertContains(self.client.get(unsubscribe_path), "Yes, unsubscribe me")
+        self.assertContains(self.client.post(unsubscribe_path), "You're unsubscribed")
 
     def test_expired_link_and_resend(self):
         self.signup()
@@ -607,7 +618,9 @@ class SignupTests(TestCase):
             self.assertIsNone(subscriber.unsubscribed_at)
 
     def test_unknown_unsubscribe_token_still_returns_not_found(self):
-        self.assertEqual(self.client.get("/unsubscribe/unknown-token/").status_code, 404)
+        response = self.client.get("/unsubscribe/unknown-token/")
+        self.assertContains(response, "This unsubscribe link no longer works", status_code=404)
+        self.assertContains(response, "mailto:hello@blonodigest.com", status_code=404)
 
     def test_health(self):
         self.assertEqual(self.client.get("/health/").json()["status"], "ok")

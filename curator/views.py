@@ -90,17 +90,26 @@ def confirm_subscription(request, token):
         status=Subscriber.Status.PENDING,
         subscribed_at__gte=now - CONFIRMATION_LIFETIME,
     )
-    # Email scanners may open links. Only an explicit form submission can activate.
+    # A GET never activates a subscriber, including email previews and prefetches.
     if request.method == "POST":
         if preview:
             return redirect("thanks")
+        # Keep unsubscribe links in previously delivered digests usable after re-signup.
         if pending.update(
             status=Subscriber.Status.ACTIVE, subscribed_at=now, unsubscribed_at=None,
-            confirmation_token=make_token(), unsubscribe_token=make_token(), updated_at=now,
+            confirmation_token=make_token(), updated_at=now,
         ):
             return redirect("thanks")
+    # Browsers send Sec-Fetch-User for a navigation initiated by a user gesture.
+    # When the signal is missing, the reader can still submit the form manually.
+    clicked = (
+        request.method == "GET"
+        and request.headers.get("Sec-Fetch-User") == "?1"
+        and request.headers.get("Sec-Fetch-Mode") == "navigate"
+        and request.headers.get("Sec-Fetch-Dest") == "document"
+    )
     response = render(request, "curator/confirm.html", {
-        "preview": preview, "valid": preview or pending.exists(),
+        "preview": preview, "valid": preview or pending.exists(), "clicked": clicked,
     })
     # Keep the token out of third-party requests while preserving Django's CSRF checks.
     response["Referrer-Policy"] = "same-origin"
@@ -131,7 +140,11 @@ def _unsubscribe_confirmation(request, token):
     """A link preview only shows the confirmation page."""
     if token == "test-token":
         return render(request, "curator/unsubscribe.html", {"is_test": True})
-    subscriber = get_object_or_404(Subscriber, unsubscribe_token=token)
+    subscriber = Subscriber.objects.filter(unsubscribe_token=token).first()
+    if subscriber is None:
+        response = render(request, "curator/unsubscribe.html", {"invalid_link": True}, status=404)
+        response["Referrer-Policy"] = "no-referrer"
+        return response
     just_unsubscribed = False
     if request.method == "POST" and subscriber.status == Subscriber.Status.ACTIVE:
         subscriber.unsubscribe()

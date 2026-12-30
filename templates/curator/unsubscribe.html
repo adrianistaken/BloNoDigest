@@ -4,7 +4,13 @@
 
 {% block content %}
 <section class="max-w-4xl mx-auto px-5 pt-20 pb-10 text-center">
-  {% if is_test %}
+  {% if invalid_link %}
+  <h1 class="font-display font-black text-4xl mt-4">This unsubscribe link no longer works.</h1>
+  <p class="mt-4 text-lg max-w-xl mx-auto">
+    Try the unsubscribe link in your most recent digest, or email us from the address you subscribed with.
+  </p>
+  <a href="mailto:hello@blonodigest.com?subject=Unsubscribe%20from%20BloNo%20Digest" class="btn-primary inline-block mt-8 px-6 py-3 rounded-md font-bold">Email BloNo Digest</a>
+  {% elif is_test %}
   <h1 class="font-display font-black text-4xl mt-4">This was a test email.</h1>
   <p class="mt-4 text-lg text-[color:var(--ink-soft)] max-w-xl mx-auto">
     No subscription has been changed. To unsubscribe, use the link in a regular newsletter.
