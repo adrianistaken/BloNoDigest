@@ -1,31 +1,56 @@
 """Public views: landing, signup, thanks, unsubscribe, health, issue archive."""
 
 import logging
-import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import IntegrityError, connection
+from django.db import connection, transaction
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_http_methods
 
-from .emails import render_digest, send_welcome_email
+from .emails import render_digest, send_confirmation_email
 from .forms import SignupForm
-from .models import DigestIssue, Region, Subscriber
+from .models import DigestIssue, Region, Subscriber, make_token
 
 logger = logging.getLogger("curator.views")
 
 SIGNUP_RATE_LIMIT = 10  # per IP per hour
+CONFIRMATION_LIFETIME = timedelta(hours=48)
+RESEND_DELAY = timedelta(minutes=5)
 
 
 def _client_ip(request):
     forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
     return forwarded.split(",")[0].strip() if forwarded else request.META.get("REMOTE_ADDR", "")
+
+
+@transaction.atomic
+def _request_confirmation(email, source):
+    region = Region.objects.get(slug=settings.DEFAULT_REGION_SLUG)
+    subscriber, created = Subscriber.objects.select_for_update().get_or_create(
+        region=region, email=email,
+        defaults={"status": Subscriber.Status.PENDING, "source": source},
+    )
+    if not created:
+        if subscriber.status not in (Subscriber.Status.PENDING, Subscriber.Status.UNSUBSCRIBED):
+            return
+        now = timezone.now()
+        if subscriber.status == Subscriber.Status.PENDING and now - subscriber.subscribed_at < RESEND_DELAY:
+            return
+        subscriber.status = Subscriber.Status.PENDING
+        subscriber.subscribed_at = now
+        subscriber.source = source
+        subscriber.confirmation_token = make_token()
+        subscriber.save(update_fields=[
+            "status", "subscribed_at", "source", "confirmation_token", "updated_at",
+        ])
+    transaction.on_commit(lambda: send_confirmation_email(subscriber))
 
 
 @require_http_methods(["GET", "POST"])
@@ -34,45 +59,59 @@ def landing(request):
 
     if request.method == "POST" and form.is_valid():
         if form.cleaned_data["website"]:
-            return redirect("thanks")  # honeypot hit: pretend success, store nothing
+            return redirect("check_email")  # honeypot hit: pretend success, store nothing
 
         ip_key = f"signup-rate:{_client_ip(request)}"
         attempts = cache.get(ip_key, 0)
         if attempts >= SIGNUP_RATE_LIMIT:
             form.add_error("email", "Too many signups from your network. Try again later.")
-        else:
+        elif form.verify_turnstile():
             cache.set(ip_key, attempts + 1, 3600)
-            region = Region.objects.get(slug=settings.DEFAULT_REGION_SLUG)
             email = form.cleaned_data["email"].lower().strip()
-            try:
-                subscriber, created = Subscriber.objects.get_or_create(
-                    region=region,
-                    email=email,
-                    defaults={"source": form.cleaned_data.get("source", "")[:200]},
-                )
-            except IntegrityError:  # double-click race: another request created it
-                subscriber, created = Subscriber.objects.get(region=region, email=email), False
-            if not created and subscriber.status != Subscriber.Status.ACTIVE:
-                subscriber.status = Subscriber.Status.ACTIVE
-                subscriber.subscribed_at = timezone.now()
-                subscriber.unsubscribed_at = None
-                subscriber.save(update_fields=["status", "subscribed_at", "unsubscribed_at", "updated_at"])
-            if created:
-                # Fire-and-forget: the visitor's page load never waits on a
-                # mail server (send_welcome_email logs its own failures).
-                if settings.EMAIL_SEND_ASYNC:
-                    threading.Thread(
-                        target=send_welcome_email, args=(subscriber,), daemon=True
-                    ).start()
-                else:
-                    send_welcome_email(subscriber)
-            return redirect("thanks")
+            _request_confirmation(email, form.cleaned_data["source"])
+            return redirect("check_email")
 
-    return render(request, "curator/landing.html", {"form": form})
+    return render(request, "curator/landing.html", {
+        "form": form, "turnstile_site_key": settings.TURNSTILE_SITE_KEY,
+    })
+
+
+def check_email(request):
+    return render(request, "curator/check_email.html")
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def confirm_subscription(request, token):
+    preview = token == "test-token"
+    now = timezone.now()
+    pending = Subscriber.objects.filter(
+        confirmation_token=token,
+        status=Subscriber.Status.PENDING,
+        subscribed_at__gte=now - CONFIRMATION_LIFETIME,
+    )
+    # Email scanners may open links. Only an explicit form submission can activate.
+    if request.method == "POST":
+        if preview:
+            return redirect("thanks")
+        if pending.update(
+            status=Subscriber.Status.ACTIVE, subscribed_at=now, unsubscribed_at=None,
+            confirmation_token=make_token(), unsubscribe_token=make_token(), updated_at=now,
+        ):
+            return redirect("thanks")
+    response = render(request, "curator/confirm.html", {
+        "preview": preview, "valid": preview or pending.exists(),
+    })
+    # Keep the token out of third-party requests while preserving Django's CSRF checks.
+    response["Referrer-Policy"] = "same-origin"
+    return response
 
 
 def thanks(request):
-    return render(request, "curator/thanks.html")
+    latest = DigestIssue.objects.filter(status=DigestIssue.Status.SENT).order_by(
+        "-target_start_date", "-sent_at"
+    ).first()
+    return render(request, "curator/thanks.html", {"latest": latest})
 
 
 @csrf_exempt

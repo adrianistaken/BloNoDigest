@@ -1,0 +1,19 @@
+{% extends "curator/public_base.html" %}
+{% block title %}Check your inbox — BloNo Digest{% endblock %}
+{% block content %}
+<section class="max-w-4xl mx-auto px-5 pt-20 pb-10 text-center">
+  <h1 class="font-display font-bold text-4xl sm:text-5xl">Check your inbox.</h1>
+  <p class="mt-5 text-lg max-w-xl mx-auto">
+    Open the email from BloNo Digest and choose <strong>Confirm my subscription</strong>
+    to start getting the Thursday digest.
+  </p>
+  <p class="mt-5 text-base max-w-xl mx-auto">
+    Can’t find it? Check your spam or junk folder. If it’s there, choose
+    <strong>Not spam</strong> to move it to your inbox.
+  </p>
+  <p class="mt-5 text-sm text-[color:var(--stone)]">
+    Already subscribed? You’re all set. If the email doesn’t arrive,
+    <a class="underline underline-offset-4" href="/#signup">try again</a> in five minutes.
+  </p>
+</section>
+{% endblock %}

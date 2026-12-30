@@ -25,7 +25,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .ai import AIShorteningError, shorten_event_description, draft_quick_event
 from .automations import get_automations
 from .digests import draft_event_changes, duplicate_digest_issue, generate_digest_issue, sync_digest_issue, upcoming_weekend
-from .emails import failed_digest_subscribers, retry_failed_digest, email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_welcome_email
+from .emails import failed_digest_subscribers, retry_failed_digest, email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_confirmation_email
 from .forms import EventCopyForm, EventForm, ManualEventForm, QuickEventDraftForm, QuickEventForm, ReviewEventCopyForm
 from .ingest.dedupe import duplicate_group_key
 from .ingest.score import score_event
@@ -704,16 +704,16 @@ def subscribers(request):
         try:
             validate_email(to_email)
         except ValidationError:
-            messages.error(request, "Enter a valid email address for the welcome test.")
+            messages.error(request, "Enter a valid email address for the confirmation test.")
         else:
             try:
-                if send_test_welcome_email(to_email):
-                    messages.success(request, f"Welcome test email sent to {to_email}.")
+                if send_test_confirmation_email(to_email):
+                    messages.success(request, f"Confirmation test email sent to {to_email}.")
                 else:
-                    messages.error(request, "The email backend did not send the welcome test email.")
+                    messages.error(request, "The email backend did not send the confirmation test email.")
             except Exception:
-                logger.exception("Welcome test email failed")
-                messages.error(request, "Could not send the welcome test email. Check the email configuration and try again.")
+                logger.exception("Confirmation test email failed")
+                messages.error(request, "Could not send the confirmation test email. Check the email configuration and try again.")
         return redirect("dashboard:subscribers")
     queryset = region.subscribers.order_by("-subscribed_at", "-pk")
     export = request.GET.get("export")

@@ -1,0 +1,22 @@
+{% extends "curator/public_base.html" %}
+{% block title %}Confirm your subscription — BloNo Digest{% endblock %}
+{% block content %}
+<section class="max-w-4xl mx-auto px-5 pt-20 pb-10 text-center">
+  {% if valid %}
+    {% if preview %}<p class="stamp inline-block px-4 py-1.5 text-sm font-bold uppercase">Test preview</p>{% endif %}
+    <h1 class="font-display font-bold text-4xl mt-4">Ready for Thursday?</h1>
+    <p class="mt-4 text-lg max-w-xl mx-auto">
+      Confirm to get the Bloomington-Normal weekend digest every Thursday.
+    </p>
+    <form method="post" class="mt-8">
+      {% csrf_token %}
+      <button class="btn-primary px-6 py-3 rounded-md font-bold">Confirm my subscription</button>
+    </form>
+    {% if preview %}<p class="mt-5 text-sm">This test won’t change any subscriptions.</p>{% endif %}
+  {% else %}
+    <h1 class="font-display font-bold text-4xl">This link has expired or was already used.</h1>
+    <p class="mt-5">If you already confirmed, you’re all set. Otherwise, request a new email.</p>
+    <a class="btn-primary inline-block mt-8 px-6 py-3 rounded-md font-bold" href="/#signup">Sign up again</a>
+  {% endif %}
+</section>
+{% endblock %}

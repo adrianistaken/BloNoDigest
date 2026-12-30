@@ -6,13 +6,22 @@
 <section class="max-w-4xl mx-auto px-5 pt-20 pb-10 text-center">
   <span class="stamp inline-block px-4 py-1.5 text-sm font-bold uppercase">Subscribed</span>
   <h1 class="font-display font-black text-4xl sm:text-5xl mt-6">You're in.</h1>
-  <p class="mt-4 text-lg text-[color:var(--ink-soft)] max-w-xl mx-auto">
-    Watch for the next Bloomington-Normal weekend digest on <strong class="text-[color:var(--ink)]">Thursday</strong>.
+  <p class="mt-4 text-lg max-w-xl mx-auto">
+    Watch for the next Bloomington-Normal weekend digest on <strong class="text-[color:var(--forest)]">Thursday</strong>.
   </p>
-  <p class="mt-5 text-base text-[color:var(--ink-soft)] max-w-xl mx-auto">
-    Can’t find your welcome email? Check your spam or junk folder.
-    If it’s there, choose <strong>Not spam</strong> to move it to your inbox.
-  </p>
-  <a href="/" class="btn-primary inline-block mt-8 px-6 py-3 rounded-md font-bold">Back to the front page</a>
+  {% if latest %}
+    <a href="{{ latest.public_path }}"
+       class="group card block max-w-md mx-auto mt-8 px-5 py-6 bg-[#FFF1E4] border-[#E8BA9E] hover:border-[color:var(--terracotta)] transition-colors">
+      <span class="font-display font-bold text-xl text-[color:var(--forest)]">
+        Read the latest issue <span aria-hidden="true" class="inline-block ml-1 text-[color:var(--terracotta-deep)] transition-transform group-hover:translate-x-1">→</span>
+      </span>
+      <span class="block mt-2 text-base text-[color:var(--stone)]">
+        No need to wait for Thursday — see exactly what you’ll get.
+      </span>
+    </a>
+    <a href="/" class="inline-block mt-7 text-base font-semibold text-[color:var(--forest)] underline decoration-[color:var(--sage)] underline-offset-4">Back to the front page</a>
+  {% else %}
+    <a href="/" class="btn-primary inline-block mt-8 px-6 py-3 rounded-md font-bold">Back to the front page</a>
+  {% endif %}
 </section>
 {% endblock %}

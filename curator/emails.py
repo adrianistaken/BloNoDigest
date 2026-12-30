@@ -5,11 +5,13 @@ token link is personal. Console backend in dev, Resend or SMTP in prod.
 """
 
 import logging
+import threading
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
 
 from .models import DigestIssue, EmailSend, Subscriber
@@ -265,47 +267,38 @@ def send_digest(issue, subscriber=None):
     return sent, failed
 
 
-def _welcome_message(to_email, unsubscribe_url):
-    """Build the same HTML and text message for signups and admin tests."""
-    # New subscribers can read the latest issue right away instead of
-    # waiting until Thursday (also covers post-send signups).
-    latest = (
-        DigestIssue.objects.filter(status=DigestIssue.Status.SENT)
-        .order_by("-target_start_date", "-sent_at")
-        .first()
-    )
+def _confirmation_message(to_email, token):
+    path = reverse("confirm_subscription", args=[token])
     context = {
-        "unsubscribe_url": unsubscribe_url,
-        "site_base_url": settings.SITE_BASE_URL,
+        "confirm_url": settings.SITE_BASE_URL.rstrip("/") + path,
+        "site_base_url": settings.SITE_BASE_URL.rstrip("/"),
         "postal_address": _display_postal_address(),
-        "latest_issue_url": settings.SITE_BASE_URL + latest.public_path if latest else "",
     }
     message = EmailMultiAlternatives(
-        subject="You're in — BloNo Digest",
-        body=render_to_string("curator/emails/welcome.txt", context),
+        subject="Confirm your subscription to BloNo Digest",
+        body=render_to_string("curator/emails/confirmation.txt", context),
         from_email=settings.EMAIL_FROM_ADDRESS,
         to=[to_email],
-        headers=_unsubscribe_headers(unsubscribe_url),
     )
     message.attach_alternative(
-        render_to_string("curator/emails/welcome.html", context), "text/html"
+        render_to_string("curator/emails/confirmation.html", context), "text/html"
     )
     return message
 
 
-def send_welcome_email(subscriber):
-    """Best-effort confirmation email on signup; failures never block signup."""
-    try:
-        _welcome_message(
-            subscriber.email,
-            f"{settings.SITE_BASE_URL}/unsubscribe/{subscriber.unsubscribe_token}/",
-        ).send()
-    except Exception as exc:
-        logger.warning("Welcome email failed for %s: %s", subscriber.email, exc)
+def send_confirmation_email(subscriber):
+    """Send after the pending subscription is committed."""
+    def send():
+        try:
+            _confirmation_message(subscriber.email, subscriber.confirmation_token).send()
+        except Exception:
+            logger.exception("Confirmation email failed for subscriber %s", subscriber.pk)
+
+    if settings.EMAIL_SEND_ASYNC:
+        threading.Thread(target=send, daemon=True).start()
+    else:
+        send()
 
 
-def send_test_welcome_email(to_email):
-    """Send a welcome preview without creating or changing a subscriber."""
-    return _welcome_message(
-        to_email, f"{settings.SITE_BASE_URL}/unsubscribe/test-token/"
-    ).send(fail_silently=False)
+def send_test_confirmation_email(to_email):
+    return _confirmation_message(to_email, "test-token").send()

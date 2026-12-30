@@ -35,6 +35,7 @@ class Region(TimestampedModel):
 
 class Subscriber(TimestampedModel):
     class Status(models.TextChoices):
+        PENDING = "pending", "Pending confirmation"
         ACTIVE = "active"
         UNSUBSCRIBED = "unsubscribed"
         BOUNCED = "bounced"

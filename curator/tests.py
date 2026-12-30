@@ -444,34 +444,56 @@ class SignupTests(TestCase):
     def setUp(self):
         self.region = make_region()
 
+    def signup(self, email="person@example.com", **fields):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post("/", {"email": email, **fields})
+
     def test_signup_creates_subscriber_and_redirects(self):
-        response = self.client.post("/", {"email": "person@example.com", "website": ""})
-        self.assertRedirects(response, "/thanks/")
-        self.assertContains(self.client.get("/thanks/"), "Not spam")
+        response = self.signup()
+        self.assertRedirects(response, "/check-email/")
+        self.assertContains(self.client.get("/check-email/"), "Not spam")
         subscriber = Subscriber.objects.get(email="person@example.com")
-        self.assertEqual(subscriber.status, "active")
+        self.assertEqual(subscriber.status, "pending")
         self.assertEqual(subscriber.region, self.region)
-        self.assertEqual(len(mail.outbox), 1)  # welcome email
-        welcome = mail.outbox[0]
-        html, mimetype = welcome.alternatives[0]
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        html, mimetype = message.alternatives[0]
         self.assertEqual(mimetype, "text/html")
-        self.assertIn("You're in.", html)
-        self.assertIn(subscriber.unsubscribe_token, html)
-        self.assertIn(subscriber.unsubscribe_token, welcome.body)  # text version too
+        path = f"/confirm/{subscriber.confirmation_token}/"
+        self.assertIn(path, html)
+        self.assertIn(path, message.body)
+        self.assertNotIn("List-Unsubscribe", message.extra_headers)
+        self.assertContains(self.client.get(path), "Confirm my subscription")
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, "pending")
+        self.assertRedirects(self.client.post(path), "/thanks/")
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, "active")
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_honeypot_stores_nothing(self):
         response = self.client.post("/", {"email": "bot@example.com", "website": "spam.biz"})
-        self.assertRedirects(response, "/thanks/")
+        self.assertRedirects(response, "/check-email/")
         self.assertEqual(Subscriber.objects.count(), 0)
 
     def test_duplicate_signup_is_idempotent(self):
-        self.client.post("/", {"email": "person@example.com"})
-        self.client.post("/", {"email": "Person@Example.com"})
+        self.signup()
+        self.signup("Person@Example.com")
         self.assertEqual(Subscriber.objects.count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_only_confirmed_subscribers_receive_digest(self):
+        self.signup()
+        Subscriber.objects.create(region=self.region, email="existing@example.com")
+        self.signup("existing@example.com")
+        issue = generate_digest_issue(self.region.slug)
+        self.assertEqual(send_digest(issue), (1, 0))
+        self.assertEqual([msg.to for msg in mail.outbox], [
+            ["person@example.com"], ["existing@example.com"],
+        ])
 
     def test_unsubscribe_requires_confirmation_click(self):
-        self.client.post("/", {"email": "person@example.com"})
-        subscriber = Subscriber.objects.get()
+        subscriber = Subscriber.objects.create(region=self.region, email="person@example.com")
         url = f"/unsubscribe/{subscriber.unsubscribe_token}/"
 
         # GET (or a link-prefetching mail scanner) must NOT unsubscribe
@@ -491,12 +513,56 @@ class SignupTests(TestCase):
         self.assertContains(self.client.get(url), "Already unsubscribed")
 
     def test_resubscribe_after_unsubscribe(self):
-        self.client.post("/", {"email": "person@example.com"})
+        self.signup()
         subscriber = Subscriber.objects.get()
+        old_path = f"/confirm/{subscriber.confirmation_token}/"
+        self.client.post(old_path)
+        subscriber.refresh_from_db()
         subscriber.unsubscribe()
-        self.client.post("/", {"email": "person@example.com"})
+        self.signup()
+        self.assertEqual(len(mail.outbox), 2)
+        self.client.post(old_path)
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, "pending")
+        self.client.post(f"/confirm/{subscriber.confirmation_token}/")
         subscriber.refresh_from_db()
         self.assertEqual(subscriber.status, "active")
+        self.assertIsNone(subscriber.unsubscribed_at)
+
+    def test_expired_link_and_resend(self):
+        self.signup()
+        subscriber = Subscriber.objects.get()
+        subscriber.subscribed_at -= timedelta(hours=49)
+        subscriber.save(update_fields=["subscribed_at"])
+        self.client.post(f"/confirm/{subscriber.confirmation_token}/")
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, "pending")
+        self.signup()
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertNotEqual(mail.outbox[0].body, mail.outbox[1].body)
+
+    @override_settings(
+        TURNSTILE_SITE_KEY="site", TURNSTILE_SECRET_KEY="secret",
+        SITE_BASE_URL="https://blonodigest.com",
+    )
+    @patch("curator.forms.requests.post")
+    def test_turnstile_checks_both_forms_before_sending(self, verify):
+        self.assertContains(self.client.get("/"), 'data-appearance="interaction-only"', count=2)
+        self.signup()
+        verify.return_value.json.return_value = {"success": False}
+        self.signup(**{"cf-turnstile-response": "invalid"})
+        verify.return_value.json.return_value = {
+            "success": True, "action": "signup", "hostname": "another.example.com",
+        }
+        self.signup(**{"cf-turnstile-response": "wrong-host"})
+        self.assertEqual(Subscriber.objects.count(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+        verify.return_value.json.return_value = {
+            "success": True, "action": "signup", "hostname": "blonodigest.com",
+        }
+        self.signup(**{"cf-turnstile-response": "valid"})
+        self.assertEqual(Subscriber.objects.get().status, "pending")
+        self.assertEqual(len(mail.outbox), 1)
 
     @override_settings(
         SITE_BASE_URL="https://blonodigest.com",
@@ -505,12 +571,11 @@ class SignupTests(TestCase):
     )
     @patch("curator.email_backend.requests.post")
     def test_resend_one_click_unsubscribe(self, send):
-        self.client.post("/", {"email": "person@example.com"})
-        subscriber = Subscriber.objects.get()
+        subscriber = Subscriber.objects.create(region=self.region, email="person@example.com")
         path = f"/unsubscribe/{subscriber.unsubscribe_token}/"
         issue = generate_digest_issue(self.region.slug)
         self.assertEqual(send_digest(issue), (1, 0))
-        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_count, 1)
         for call in send.call_args_list:
             headers = call.kwargs["json"]["headers"]
             self.assertEqual(headers["List-Unsubscribe"], f"<https://blonodigest.com{path}>")
@@ -1293,19 +1358,12 @@ class DigestTests(TestCase):
         self.assertNotIn('Details&nbsp;', html)
         self.assertNotIn('>Details ', html)
 
-    def test_welcome_email_links_latest_sent_issue(self):
-        from .emails import send_welcome_email
-
+    def test_thanks_page_links_latest_sent_issue(self):
         self._event("Farmers Market", day_offset=1, hour=9, categories=["market"])
         issue = generate_digest_issue("bloomington-normal")
         issue.status = DigestIssue.Status.SENT
         issue.save(update_fields=["status"])
-        subscriber = Subscriber.objects.create(region=self.region, email="new@example.com")
-
-        send_welcome_email(subscriber)
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn(issue.public_path, mail.outbox[0].alternatives[0][0])
-        self.assertIn(issue.public_path, mail.outbox[0].body)
+        self.assertContains(self.client.get("/thanks/"), issue.public_path)
 
     def test_archive_page_frozen_at_send_until_deliberate_refresh(self):
         event = self._event("Farmers Market", day_offset=1, hour=9, categories=["market"])
@@ -1489,21 +1547,23 @@ class DashboardAuthTests(TestCase):
         self.client.post(url, {"action": "send_one", "recipient_email": "one@example.com"})
         self.assertEqual(len(mail.outbox), 1)
 
-    def test_welcome_test_sends_existing_template_without_subscribing(self):
+    def test_confirmation_test_sends_existing_template_without_subscribing(self):
         make_region()
         User.objects.create_superuser("admin", "admin@example.com", "pass12345")
         self.client.login(username="admin", password="pass12345")
 
         response = self.client.post("/admin-dashboard/subscribers/", {"test_email": "preview@example.com"}, follow=True)
 
-        self.assertContains(response, "Welcome test email sent to preview@example.com")
+        self.assertContains(response, "Confirmation test email sent to preview@example.com")
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["preview@example.com"])
         self.assertIn("test-token", mail.outbox[0].body)
         self.assertIn("test-token", mail.outbox[0].alternatives[0][0])
+        self.assertContains(self.client.get("/confirm/test-token/"), "Test preview")
+        self.assertRedirects(self.client.post("/confirm/test-token/"), "/thanks/")
         self.assertEqual(Subscriber.objects.count(), 0)
 
-    def test_welcome_test_defaults_to_admin_and_rejects_invalid_address(self):
+    def test_confirmation_test_defaults_to_admin_and_rejects_invalid_address(self):
         make_region()
         User.objects.create_superuser("admin", "admin@example.com", "pass12345")
         self.client.login(username="admin", password="pass12345")
@@ -1803,10 +1863,14 @@ class DashboardAuthTests(TestCase):
     def test_sources_show_attempt_trigger_and_recovery(self):
         region = make_region()
         source = make_source(region)
-        ImportRun.objects.create(source=source, status="failed", trigger="scheduled")
-        ImportRun.objects.create(source=source, status="success", trigger="manual")
-        source.last_error_at = timezone.now() - timedelta(minutes=2)
         source.last_success_at = timezone.now()
+        source.last_error_at = source.last_success_at - timedelta(minutes=2)
+        ImportRun.objects.create(
+            source=source, status="failed", trigger="scheduled", started_at=source.last_error_at,
+        )
+        ImportRun.objects.create(
+            source=source, status="success", trigger="manual", started_at=source.last_success_at,
+        )
         source.save(update_fields=["last_error_at", "last_success_at"])
         User.objects.create_superuser("source-admin", "source@example.com", "pass12345")
         self.client.login(username="source-admin", password="pass12345")

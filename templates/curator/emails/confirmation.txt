@@ -1,0 +1,10 @@
+One last step.
+
+Confirm your subscription to get Bloomington-Normal weekend plans every Thursday.
+
+Confirm my subscription:
+{{ confirm_url }}
+
+This link expires in 48 hours. If you didn’t sign up, you can ignore this email.
+{% if postal_address %}BloNo Digest · {{ postal_address }}
+{% endif %}

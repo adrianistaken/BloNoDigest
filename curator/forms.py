@@ -1,7 +1,10 @@
 from datetime import datetime, time
 from io import BytesIO
+from urllib.parse import urlsplit
 
+import requests
 from django import forms
+from django.conf import settings
 from django.forms.utils import from_current_timezone
 from PIL import Image, UnidentifiedImageError
 
@@ -14,6 +17,34 @@ class SignupForm(forms.Form):
     # Honeypot: humans never see it, bots fill it
     website = forms.CharField(required=False, widget=forms.HiddenInput)
     source = forms.CharField(required=False, max_length=200, widget=forms.HiddenInput)
+
+    def verify_turnstile(self):
+        if not settings.TURNSTILE_SITE_KEY and not settings.TURNSTILE_SECRET_KEY:
+            return True
+        token = self.data.get("cf-turnstile-response", "")
+        if (
+            token and len(token) <= 2048
+            and settings.TURNSTILE_SITE_KEY and settings.TURNSTILE_SECRET_KEY
+        ):
+            try:
+                response = requests.post(
+                    "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+                    data={"secret": settings.TURNSTILE_SECRET_KEY, "response": token},
+                    timeout=5,
+                )
+                response.raise_for_status()
+                result = response.json()
+                if isinstance(result, dict) and result.get("success") is True:
+                    # Cloudflare's local test keys omit the action and return example.com.
+                    if settings.DEBUG and result.get("hostname") == "example.com":
+                        return True
+                    hostname = urlsplit(settings.SITE_BASE_URL).hostname
+                    if result.get("hostname") == hostname and result.get("action") == "signup":
+                        return True
+            except (requests.RequestException, ValueError):
+                pass
+        self.add_error("email", "We couldn’t verify your signup. Please refresh the page and try again.")
+        return False
 
 
 class EventForm(forms.ModelForm):

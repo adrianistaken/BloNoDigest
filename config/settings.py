@@ -135,7 +135,7 @@ elif os.environ.get("EMAIL_HOST"):
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
-# Welcome emails send in a background thread so signup responds instantly
+# Confirmation emails send in a background thread so signup responds instantly
 # (tests override this to keep sends synchronous and assertable).
 EMAIL_SEND_ASYNC = True
 
@@ -150,6 +150,8 @@ EMAIL_POSTAL_ADDRESS = os.environ.get("EMAIL_POSTAL_ADDRESS", "")
 DEFAULT_REGION_SLUG = os.environ.get("DEFAULT_REGION_SLUG", "bloomington-normal")
 TICKETMASTER_API_KEY = os.environ.get("TICKETMASTER_API_KEY", "")
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "http://localhost:8000")
+TURNSTILE_SITE_KEY = os.environ.get("TURNSTILE_SITE_KEY", "").strip()
+TURNSTILE_SECRET_KEY = os.environ.get("TURNSTILE_SECRET_KEY", "").strip()
 
 # AI-assisted event editing. The key stays on the server; the browser only calls
 # the staff-protected dashboard endpoint. Override the instructions with the

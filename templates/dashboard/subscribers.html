@@ -48,6 +48,6 @@
       </nav>
     {% endif %}
   </section>
-  <aside class="dash-panel subscriber-test"><div class="dash-panel-title">Welcome email</div><div class="subscriber-test-body"><p>Send yourself a test of the welcome email.</p><form method="post">{% csrf_token %}<label for="test-email" class="dash-field-label">Test address</label><input id="test-email" type="email" name="test_email" placeholder="{{ request.user.email|default:'Admin email' }}" aria-describedby="welcome-test-help"><button type="submit" class="dash-button">Send test</button></form><p id="welcome-test-help" class="subscriber-help">Leave the address blank to use your admin email. Test links show a preview and do not change a subscription.</p></div></aside>
+  <aside class="dash-panel subscriber-test"><div class="dash-panel-title">Confirmation email</div><div class="subscriber-test-body"><p>Send yourself a test of the confirmation email.</p><form method="post">{% csrf_token %}<label for="test-email" class="dash-field-label">Test address</label><input id="test-email" type="email" name="test_email" placeholder="{{ request.user.email|default:'Admin email' }}" aria-describedby="confirmation-test-help"><button type="submit" class="dash-button">Send test</button></form><p id="confirmation-test-help" class="subscriber-help">Leave the address blank to use your admin email. Test links show a preview and do not change a subscription.</p></div></aside>
 </div>
 {% endblock %}
