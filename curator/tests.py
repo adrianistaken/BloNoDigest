@@ -664,6 +664,84 @@ class DigestTests(TestCase):
         next_week = issue.digest_events.get(event__canonical_title="Next week concert")
         self.assertEqual(next_week.section, "next_week")
 
+    def test_thursday_event_can_be_added_to_one_draft_and_survives_sync(self):
+        thursday = self._event("New Years Eve event", day_offset=-1, hour=19)
+        issue = generate_digest_issue(self.region.slug, start_date=self.friday)
+        other_issue = generate_digest_issue(self.region.slug, start_date=self.friday)
+        self.assertFalse(issue.digest_events.filter(event=thursday).exists())
+        self.client.force_login(User.objects.create_user("holiday-editor", is_staff=True))
+        url = f"/admin-dashboard/digests/{issue.pk}/"
+
+        page = self.client.get(url)
+        self.assertContains(page, "Add selected to this draft")
+        self.assertContains(page, thursday.canonical_title)
+        self.client.post(url, {"action": "add_thursday_events", "event_ids": [thursday.pk]})
+        entry = issue.digest_events.get(event=thursday)
+        self.assertTrue(entry.manual_include)
+        self.assertTrue(entry.include_in_email)
+        self.assertFalse(other_issue.digest_events.filter(event=thursday).exists())
+        issue.refresh_from_db()
+        self.assertIn(f"{(self.friday - timedelta(days=1)):%B} {(self.friday - timedelta(days=1)).day}", issue.subject_line)
+        self.assertIn(f"{(self.friday - timedelta(days=1)):%b} {(self.friday - timedelta(days=1)).day}", issue.title)
+        self.assertIn(f"{self.friday:%B} {self.friday.day}", other_issue.subject_line)
+        html, _ = render_digest(issue, "#")
+        self.assertIn(thursday.canonical_title, html)
+        self.assertIn(f'{(self.friday - timedelta(days=1)):%a}, {(self.friday - timedelta(days=1)):%b} {(self.friday - timedelta(days=1)).day} &ndash;', html)
+        self.assertIn("Events Around", html)
+        self.client.post(url, {"action": "send_test", "test_email": "editor@example.com"})
+        self.assertEqual(mail.outbox[-1].subject, issue.subject_line)
+
+        self.client.post(url, {"action": "sync_events"})
+        entry.refresh_from_db()
+        self.assertTrue(entry.include_in_email)
+        self.assertNotContains(self.client.get(url), "Add selected to this draft")
+
+        thursday.status = Event.Status.REJECTED
+        thursday.save(update_fields=["status"])
+        self.client.post(url, {"action": "sync_events"})
+        entry.refresh_from_db()
+        self.assertFalse(entry.include_in_email)
+        issue.refresh_from_db()
+        self.assertIn(f"{self.friday:%B} {self.friday.day}", issue.subject_line)
+        self.assertIn("This Weekend Around", render_digest(issue, "#")[0])
+
+    def test_custom_subject_survives_thursday_addition(self):
+        thursday = self._event("New Years Eve event", day_offset=-1)
+        issue = generate_digest_issue(self.region.slug, start_date=self.friday)
+        issue.subject_line = "Our New Year picks"
+        issue.save(update_fields=["subject_line"])
+        self.client.force_login(User.objects.create_user("holiday-editor", is_staff=True))
+        self.client.post(
+            f"/admin-dashboard/digests/{issue.pk}/",
+            {"action": "add_thursday_events", "event_ids": [thursday.pk]},
+        )
+        issue.refresh_from_db()
+        self.assertEqual(issue.subject_line, "Our New Year picks")
+
+    def test_thursday_add_rejects_other_dates_regions_and_sent_issues(self):
+        thursday = self._event("Approved Thursday", day_offset=-1)
+        weekend = self._event("Already included")
+        unapproved = self._event("Unapproved Thursday", day_offset=-1, status=Event.Status.NEEDS_REVIEW)
+        other_region = Region.objects.create(name="Other", slug="other")
+        foreign = Event.objects.create(
+            region=other_region, canonical_title="Other region Thursday",
+            starts_at=thursday.starts_at, status=Event.Status.APPROVED,
+        )
+        issue = generate_digest_issue(self.region.slug, start_date=self.friday)
+        self.client.force_login(User.objects.create_user("holiday-editor", is_staff=True))
+        url = f"/admin-dashboard/digests/{issue.pk}/"
+
+        self.client.post(url, {"action": "add_thursday_events", "event_ids": [thursday.pk, weekend.pk]})
+        self.assertFalse(issue.digest_events.filter(event=thursday).exists())
+        for event in (unapproved, foreign):
+            self.client.post(url, {"action": "add_thursday_events", "event_ids": [event.pk]})
+            self.assertFalse(issue.digest_events.filter(event=event).exists())
+
+        issue.status = DigestIssue.Status.SENT
+        issue.save(update_fields=["status"])
+        self.client.post(url, {"action": "add_thursday_events", "event_ids": [thursday.pk]})
+        self.assertFalse(issue.digest_events.filter(event=thursday).exists())
+
     def test_digest_events_follow_start_time_after_generation_and_placement(self):
         late = self._event("Late event", hour=19, score=20)
         early = self._event("Early event", hour=9, score=1)
@@ -736,6 +814,7 @@ class DigestTests(TestCase):
         entry.custom_price = "$5"
         entry.featured = True
         entry.include_in_email = False
+        entry.manual_include = True
         entry.save()
         self.client.force_login(User.objects.create_user("copy-editor", is_staff=True))
         url = f"/admin-dashboard/digests/{issue.pk}/"
@@ -753,7 +832,7 @@ class DigestTests(TestCase):
         for field in ["subject_line", "intro_text", "target_start_date", "target_end_date", "media_enabled", "media_url"]:
             self.assertEqual(getattr(duplicate, field), getattr(issue, field))
         copied = duplicate.digest_events.get()
-        for field in ["event_id", "section", "position", "custom_title", "custom_time", "custom_location", "custom_blurb", "custom_price", "featured", "include_in_email"]:
+        for field in ["event_id", "section", "position", "custom_title", "custom_time", "custom_location", "custom_blurb", "custom_price", "featured", "include_in_email", "manual_include"]:
             self.assertEqual(getattr(copied, field), getattr(entry, field))
         self.assertNotEqual(copied.custom_section_id, section.pk)
         self.assertEqual(copied.custom_section.digest_issue_id, duplicate.pk)

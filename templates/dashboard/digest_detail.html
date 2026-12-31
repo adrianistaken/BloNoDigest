@@ -4,13 +4,35 @@
 
 {% block content %}
 <div class="digest-page">
-<div class="dash-heading"><div><p class="dash-kicker">Newsletter draft · {{ issue.target_start_date|date:"M j" }}–{{ issue.target_end_date|date:"M j" }}</p><h1>{{ issue.title }}</h1><p class="dash-subtitle">{{ issue.get_status_display }}{% if issue.sent_at %} · Sent {{ issue.sent_at }}{% endif %}</p></div><a href="{% url 'dashboard:digests' %}" class="dash-button secondary">All drafts</a></div>
+<div class="dash-heading"><div><p class="dash-kicker">Newsletter draft · {{ coverage_start_date|date:"M j" }}–{{ issue.target_end_date|date:"M j" }}</p><h1>{{ issue.title }}</h1><p class="dash-subtitle">{{ issue.get_status_display }}{% if issue.sent_at %} · Sent {{ issue.sent_at }}{% endif %}</p></div><a href="{% url 'dashboard:digests' %}" class="dash-button secondary">All drafts</a></div>
 
 {% if issue.status == 'draft' %}
 <div class="digest-workflow-bar">
   <div><strong>Event and copy edits appear in this preview automatically.</strong>{% if sync_additions or sync_removals %}<span>{{ sync_additions|length }} newly approved event{{ sync_additions|length|pluralize }} to add · {{ sync_removals|length }} no longer eligible to remove.</span><details class="digest-change-list"><summary>Review event changes</summary><ul>{% for event in sync_additions %}<li>Add: {{ event.canonical_title }}</li>{% endfor %}{% for entry in sync_removals %}<li>Remove: {{ entry.event.canonical_title }}</li>{% endfor %}</ul></details>{% else %}<span>This draft includes the current approved event roster.</span>{% endif %}</div>
   {% if sync_additions or sync_removals %}<form method="post" onsubmit="return confirm('Update this draft from approved events? Your event order, sections, and issue edits will be kept.')">{% csrf_token %}<button class="dash-button" name="action" value="sync_events">Update draft from events</button></form>{% endif %}
 </div>
+{% endif %}
+
+{% if issue.status == 'draft' %}
+<details class="dash-panel digest-thursday-add">
+  <summary>Add {{ thursday_date|date:"l, M j" }} events to this issue</summary>
+  <div class="digest-thursday-body">
+    <p>Choose approved events from the day before this weekend. They will appear only in this draft and stay when you update it from events.</p>
+    {% if thursday_events %}
+    <form method="post">
+      {% csrf_token %}
+      <div class="digest-thursday-options">
+        {% for event in thursday_events %}
+        <label><input type="checkbox" name="event_ids" value="{{ event.pk }}"><span>{{ event.canonical_title }} <small>· {{ event.starts_at|date:"g:i A" }}</small></span></label>
+        {% endfor %}
+      </div>
+      <button name="action" value="add_thursday_events" class="dash-button">Add selected to this draft</button>
+    </form>
+    {% else %}
+    <p class="digest-thursday-empty">No other approved events are available for this date. Add and approve an event first, then return here.</p>
+    {% endif %}
+  </div>
+</details>
 {% endif %}
 
 <div class="digest-send-bar">

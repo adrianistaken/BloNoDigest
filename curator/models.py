@@ -420,6 +420,8 @@ class DigestEvent(models.Model):
     custom_blurb = models.TextField(blank=True)
     custom_price = models.CharField(max_length=100, blank=True)
     include_in_email = models.BooleanField(default=True)
+    # Explicitly selected for this issue outside the normal generation rules.
+    manual_include = models.BooleanField(default=False)
     # Curator-pinned "Pick of the week" spotlight; when nothing is pinned the
     # email falls back to the highest-scoring event
     featured = models.BooleanField(default=False)

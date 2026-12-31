@@ -24,7 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .ai import AIShorteningError, shorten_event_description, draft_quick_event
 from .automations import get_automations
-from .digests import draft_event_changes, duplicate_digest_issue, generate_digest_issue, sync_digest_issue, upcoming_weekend
+from .digests import draft_event_changes, duplicate_digest_issue, generate_digest_issue, issue_coverage_start, sync_digest_issue, sync_issue_date_copy, thursday_events_for_issue, upcoming_weekend
 from .emails import confirmation_message, failed_digest_subscribers, retry_failed_digest, email_layout, featured_pick, render_digest, send_digest, send_test_email, send_test_confirmation_email
 from .forms import EventCopyForm, EventForm, ManualEventForm, QuickEventDraftForm, QuickEventForm, ReviewEventCopyForm, SignupForm
 from .ingest.dedupe import duplicate_group_key
@@ -463,11 +463,33 @@ def digest_detail(request, issue_id):
 
     if request.method == "POST":
         action = request.POST.get("action")
+        if action == "add_thursday_events":
+            if issue.status != DigestIssue.Status.DRAFT:
+                messages.error(request, "Only drafts can have events added.")
+            else:
+                ids = request.POST.getlist("event_ids")
+                if not ids or any(not value.isdigit() for value in ids):
+                    messages.error(request, "Select at least one Thursday event.")
+                else:
+                    selected = list(thursday_events_for_issue(issue).filter(pk__in=ids))
+                    if len(selected) != len(set(ids)):
+                        messages.error(request, "Some selected events are no longer available for this issue.")
+                    else:
+                        next_position = issue.digest_events.count()
+                        for offset, event in enumerate(selected):
+                            issue.digest_events.create(
+                                event=event, section="top_picks", position=next_position + offset,
+                                manual_include=True,
+                            )
+                        sync_issue_date_copy(issue)
+                        messages.success(request, f"Added {len(selected)} Thursday event{'s' if len(selected) != 1 else ''} to this draft.")
+            return redirect("dashboard:digest_detail", issue_id=issue.pk)
         if action == "sync_events":
             if issue.status != DigestIssue.Status.DRAFT:
                 messages.error(request, "Only drafts can be updated from events.")
             else:
                 added, hidden = sync_digest_issue(issue)
+                sync_issue_date_copy(issue)
                 messages.success(request, f"Draft updated: {added} added, {hidden} removed from the email.")
             return redirect("dashboard:digest_detail", issue_id=issue.pk)
         if action == "duplicate_issue":
@@ -483,6 +505,8 @@ def digest_detail(request, issue_id):
             return redirect("dashboard:digests")
         if action in ("set_blurb", "set_placement", "set_featured", "remove", "restore"):
             _digest_event_action(request, issue, action)
+            if action in ("remove", "restore") and issue.status == DigestIssue.Status.DRAFT:
+                sync_issue_date_copy(issue)
         elif action == "create_section":
             title = request.POST.get("title", "").strip()[:100]
             if title:
@@ -603,6 +627,9 @@ def digest_detail(request, issue_id):
     sync_additions, sync_removals = draft_event_changes(issue) if issue.status == DigestIssue.Status.DRAFT else ([], [])
     context = {
         "issue": issue,
+        "coverage_start_date": issue_coverage_start(issue),
+        "thursday_events": thursday_events_for_issue(issue) if issue.status == DigestIssue.Status.DRAFT else [],
+        "thursday_date": issue.target_start_date - timedelta(days=1),
         "sync_additions": sync_additions,
         "sync_removals": sync_removals,
         # Same grouping the email uses, so the builder mirrors what readers see

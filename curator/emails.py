@@ -14,6 +14,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
+from .digests import issue_coverage_start
 from .models import DigestIssue, EmailSend, Subscriber
 from .time_formatting import digest_time_sort_key
 
@@ -155,6 +156,7 @@ def render_digest(issue, unsubscribe_url, web_version=False):
 
     context = {
         "issue": issue,
+        "coverage_start_date": issue_coverage_start(issue),
         "featured": featured,
         "days": days,
         "sections": sections,

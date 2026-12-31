@@ -41,7 +41,7 @@ def duplicate_digest_issue(source):
         )
     event_fields = (
         "event_id", "section", "position", "custom_title", "custom_time",
-        "custom_location", "custom_blurb", "custom_price", "include_in_email", "featured",
+        "custom_location", "custom_blurb", "custom_price", "include_in_email", "manual_include", "featured",
     )
     for entry in source.digest_events.order_by("id"):
         issue.digest_events.create(
@@ -106,6 +106,57 @@ def selected_events_for_issue(region, friday, sunday):
     return weekend_events, next_week_events
 
 
+def thursday_events_for_issue(issue):
+    """Approved events on the day before this issue's Friday, not yet linked."""
+    tz = ZoneInfo(issue.region.timezone)
+    thursday = issue.target_start_date - timedelta(days=1)
+    start = datetime.combine(thursday, time.min, tzinfo=tz)
+    end = datetime.combine(issue.target_start_date, time.min, tzinfo=tz)
+    return Event.objects.filter(
+        region=issue.region, status=Event.Status.APPROVED,
+        starts_at__gte=start, starts_at__lt=end,
+    ).exclude(digest_appearances__digest_issue=issue).order_by("starts_at", "canonical_title")
+
+
+def issue_coverage_start(issue):
+    """Use Thursday in displayed dates only while a selected event is visible."""
+    tz = ZoneInfo(issue.region.timezone)
+    thursday = issue.target_start_date - timedelta(days=1)
+    start = datetime.combine(thursday, time.min, tzinfo=tz)
+    end = datetime.combine(issue.target_start_date, time.min, tzinfo=tz)
+    has_thursday = issue.digest_events.filter(
+        include_in_email=True, manual_include=True,
+        event__starts_at__gte=start, event__starts_at__lt=end,
+    ).exists()
+    return thursday if has_thursday else issue.target_start_date
+
+
+def sync_issue_date_copy(issue):
+    """Adjust generated title/subject when this draft includes Thursday."""
+    friday, sunday = issue.target_start_date, issue.target_end_date
+    thursday = friday - timedelta(days=1)
+    normal_end = str(sunday.day) if friday.month == sunday.month else f"{sunday:%B} {sunday.day}"
+    normal_title = f"{issue.region.name} Weekend Digest: {friday:%b} {friday.day}–{sunday.day}"
+    expanded_title = f"{issue.region.name} Weekend Digest: {thursday:%b} {thursday.day}–{sunday:%b} {sunday.day}"
+    normal_subject = f"Bloomington-Normal weekend events: {friday:%B} {friday.day} to {normal_end}"
+    expanded_subject = f"Bloomington-Normal events: {thursday:%B} {thursday.day} to {sunday:%B} {sunday.day}"
+    expanded = issue_coverage_start(issue) == thursday
+    fields = []
+    for suffix in ("", " (copy)"):
+        previous = normal_title if expanded else expanded_title
+        replacement = expanded_title if expanded else normal_title
+        if issue.title == previous + suffix:
+            issue.title = replacement + suffix
+            fields.append("title")
+            break
+    previous = normal_subject if expanded else expanded_subject
+    if issue.subject_line == previous:
+        issue.subject_line = expanded_subject if expanded else normal_subject
+        fields.append("subject_line")
+    if fields:
+        issue.save(update_fields=[*fields, "updated_at"])
+
+
 def draft_event_changes(issue):
     """Events to add or hide when syncing an unsent draft."""
     weekend, next_week = selected_events_for_issue(
@@ -116,7 +167,11 @@ def draft_event_changes(issue):
     entries = list(issue.digest_events.select_related("event"))
     existing_ids = {entry.event_id for entry in entries}
     additions = [event for event in eligible if event.pk not in existing_ids]
-    removals = [entry for entry in entries if entry.include_in_email and entry.event_id not in eligible_ids]
+    removals = [
+        entry for entry in entries
+        if entry.include_in_email and entry.event_id not in eligible_ids
+        and (not entry.manual_include or entry.event.status != Event.Status.APPROVED)
+    ]
     return additions, removals
 
 
