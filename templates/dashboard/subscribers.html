@@ -17,56 +17,105 @@
 </div>
 
 <div class="subscriber-layout">
-  <section class="dash-panel subscriber-list">
+  <section class="dash-panel subscriber-list" id="subscriber-list">
     <div class="dash-panel-title">Recent subscribers</div>
     <form method="get" class="subscriber-search" role="search">
       <label for="subscriber-query">Find an email</label>
       <input id="subscriber-query" type="search" name="q" value="{{ query }}" placeholder="Search email address">
+      {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
       <button type="submit" class="dash-button secondary">Search</button>
-      {% if query %}<a href="{% url 'dashboard:subscribers' %}">Clear</a>{% endif %}
+      {% if query %}<a href="?{% if status_filter %}status={{ status_filter }}{% endif %}">Clear search</a>{% endif %}
+    </form>
+    <form method="get" class="subscriber-filter">
+      {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+      <label for="subscriber-status-filter">Show status</label>
+      <select id="subscriber-status-filter" name="status">
+        <option value="">All statuses</option>
+        {% for value, label in statuses %}<option value="{{ value }}" {% if value == status_filter %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="dash-button secondary">Filter</button>
     </form>
     <p class="subscriber-guidance">Set suspected bot signups to Blocked. Blocked addresses cannot sign up again, and only Active subscribers receive digests.</p>
+    <form method="post" action="{% url 'dashboard:bulk_subscriber_status' %}" id="subscriber-bulk-form">
+      {% csrf_token %}
+      <input type="hidden" name="q" value="{{ query }}">
+      <input type="hidden" name="page" value="{{ recent.number }}">
+      <input type="hidden" name="status_filter" value="{{ status_filter }}">
+      <div class="subscriber-bulk-bar">
+        <span class="subscriber-selected-count" aria-live="polite">0 selected</span>
+        <button type="submit" name="action" value="block" class="dash-button">Block selected</button>
+      </div>
     <div class="dash-table-wrap">
       <table class="dash-table">
-        <thead><tr><th>Email</th><th>Status</th><th>Signed up</th><th>Source</th><th>Last email</th></tr></thead>
+        <thead><tr><th><label class="subscriber-select-all"><input type="checkbox" id="subscriber-select-all"> All on page</label></th><th>Email</th><th>Status</th><th>Signed up</th><th>Source</th><th>Last email</th></tr></thead>
         <tbody>
           {% for subscriber in recent %}
             <tr>
+              <td><input type="checkbox" name="subscriber_ids" value="{{ subscriber.pk }}" class="subscriber-row-check" aria-label="Select {{ subscriber.email }}"></td>
               <td class="subscriber-email">{{ subscriber.email }}</td>
-              <td>
-                <form method="post" action="{% url 'dashboard:subscriber_status' subscriber.pk %}" class="subscriber-status-form">
-                  {% csrf_token %}
-                  <input type="hidden" name="q" value="{{ query }}">
-                  <input type="hidden" name="page" value="{{ recent.number }}">
-                  <label class="sr-only" for="subscriber-status-{{ subscriber.pk }}">Status for {{ subscriber.email }}</label>
-                  <select id="subscriber-status-{{ subscriber.pk }}" name="status" aria-label="Status for {{ subscriber.email }}">
-                    {% for value, label in statuses %}<option value="{{ value }}" {% if value == subscriber.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                  </select>
-                  <button type="submit" class="dash-button secondary">Save</button>
-                </form>
-              </td>
+              <td><span class="subscriber-state {% if subscriber.status == 'active' %}active{% endif %}">{{ subscriber.get_status_display }}</span></td>
               <td>{{ subscriber.subscribed_at|date:"M j, Y, g:i A" }}</td>
               <td>{{ subscriber.source|default:"—" }}</td>
               <td>{{ subscriber.last_email_sent_at|date:"M j, Y"|default:"—" }}</td>
             </tr>
           {% empty %}
-            <tr><td colspan="5" class="subscriber-empty">{% if query %}No email addresses match your search.{% else %}No subscribers yet.{% endif %}</td></tr>
+            <tr><td colspan="6" class="subscriber-empty">{% if query or status_filter %}No subscribers match these filters.{% else %}No subscribers yet.{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+      <div class="subscriber-bulk-bar subscriber-bulk-bottom">
+        <span class="subscriber-selected-count" aria-live="polite">0 selected</span>
+        <button type="submit" name="action" value="block" class="dash-button">Block selected</button>
+        <label for="subscriber-bulk-status">Or change to</label>
+        <select id="subscriber-bulk-status" name="target_status">
+          <option value="" selected>Choose status…</option>
+          {% for value, label in statuses %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+        <button type="submit" name="action" value="apply" class="dash-button secondary">Apply status</button>
+      </div>
+    </form>
     {% if recent.has_other_pages %}
       <nav class="subscriber-pagination" aria-label="Subscriber pages">
         {% if recent.has_previous %}
-          <a class="dash-button secondary" href="?page={{ recent.previous_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">← Previous</a>
+          <a class="dash-button secondary" href="?page={{ recent.previous_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if status_filter %}&amp;status={{ status_filter }}{% endif %}#subscriber-list">← Previous</a>
         {% endif %}
         <span>Page {{ recent.number }} of {{ recent.paginator.num_pages }}</span>
         {% if recent.has_next %}
-          <a class="dash-button secondary" href="?page={{ recent.next_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">Next →</a>
+          <a class="dash-button secondary" href="?page={{ recent.next_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if status_filter %}&amp;status={{ status_filter }}{% endif %}#subscriber-list">Next →</a>
         {% endif %}
       </nav>
     {% endif %}
   </section>
   <aside class="dash-panel subscriber-test"><div class="dash-panel-title">Confirmation email</div><div class="subscriber-test-body"><p>Send yourself a test of the confirmation email.</p><form method="post">{% csrf_token %}<label for="test-email" class="dash-field-label">Test address</label><input id="test-email" type="email" name="test_email" placeholder="{{ request.user.email|default:'Admin email' }}" aria-describedby="confirmation-test-help"><button type="submit" class="dash-button">Send test</button></form><p id="confirmation-test-help" class="subscriber-help">Leave the address blank to use your admin email. Test links show a preview and do not change a subscription.</p></div></aside>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+const bulkForm = document.getElementById('subscriber-bulk-form');
+const rowChecks = [...bulkForm.querySelectorAll('.subscriber-row-check')];
+const selectAll = document.getElementById('subscriber-select-all');
+function updateSubscriberSelection() {
+  const selected = rowChecks.filter(check => check.checked).length;
+  bulkForm.querySelectorAll('.subscriber-selected-count').forEach(node => {
+    node.textContent = `${selected} selected`;
+  });
+  rowChecks.forEach(check => check.closest('tr').classList.toggle('is-selected', check.checked));
+  selectAll.checked = rowChecks.length > 0 && selected === rowChecks.length;
+  selectAll.indeterminate = selected > 0 && selected < rowChecks.length;
+}
+selectAll.addEventListener('change', () => {
+  rowChecks.forEach(check => { check.checked = selectAll.checked; });
+  updateSubscriberSelection();
+});
+rowChecks.forEach(check => check.addEventListener('change', updateSubscriberSelection));
+bulkForm.addEventListener('submit', () => {
+  sessionStorage.setItem('subscriber-bulk-scroll', String(window.scrollY));
+});
+const savedScroll = sessionStorage.getItem('subscriber-bulk-scroll');
+if (savedScroll !== null) {
+  sessionStorage.removeItem('subscriber-bulk-scroll');
+  window.addEventListener('load', () => window.scrollTo(0, Number(savedScroll)), { once: true });
+}
+</script>
 {% endblock %}

@@ -13,6 +13,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.forms.utils import from_current_timezone
 from django.db.models import Count, Prefetch, Q
 from django.http import Http404, HttpResponse, JsonResponse
@@ -798,20 +799,63 @@ def subscriber_status(request, subscriber_id):
     if status not in Subscriber.Status.values:
         messages.error(request, "Choose a valid subscriber status.")
     elif status != subscriber.status:
-        subscriber.status = status
-        subscriber.unsubscribed_at = timezone.now() if status == Subscriber.Status.UNSUBSCRIBED else None
-        # A previous confirmation link must not activate a manually changed record.
-        subscriber.confirmation_token = make_token()
-        subscriber.save(update_fields=["status", "unsubscribed_at", "confirmation_token", "updated_at"])
+        _set_subscriber_status(subscriber, status)
         messages.success(request, f"{subscriber.email} is now {subscriber.get_status_display()}.")
 
+    return redirect(_subscriber_return_url(request))
+
+
+def _set_subscriber_status(subscriber, status):
+    subscriber.status = status
+    subscriber.unsubscribed_at = timezone.now() if status == Subscriber.Status.UNSUBSCRIBED else None
+    # A previous confirmation link must not activate a manually changed record.
+    subscriber.confirmation_token = make_token()
+    subscriber.save(update_fields=["status", "unsubscribed_at", "confirmation_token", "updated_at"])
+
+
+def _subscriber_return_url(request, anchor=False):
     params = {}
     if request.POST.get("q"):
         params["q"] = request.POST["q"][:200]
     if request.POST.get("page", "").isdigit():
         params["page"] = request.POST["page"]
+    if request.POST.get("status_filter") in Subscriber.Status.values:
+        params["status"] = request.POST["status_filter"]
     url = reverse("dashboard:subscribers")
-    return redirect(f"{url}?{urlencode(params)}" if params else url)
+    if params:
+        url += f"?{urlencode(params)}"
+    return url + ("#subscriber-list" if anchor else "")
+
+
+@staff_member_required
+@require_POST
+def bulk_subscriber_status(request):
+    action = request.POST.get("action")
+    target = Subscriber.Status.BLOCKED if action == "block" else (
+        request.POST.get("target_status") if action == "apply" else None
+    )
+    ids = request.POST.getlist("subscriber_ids")
+    if target not in Subscriber.Status.values:
+        messages.error(request, "Choose a valid subscriber status.")
+    elif not ids or len(ids) > 500 or any(len(value) > 20 or not value.isascii() or not value.isdigit() for value in ids):
+        messages.error(request, "Select up to 500 subscribers from this page.")
+    else:
+        unique_ids = {int(value) for value in ids}
+        with transaction.atomic():
+            subscribers = list(Subscriber.objects.select_for_update().filter(
+                region=_default_region(), pk__in=unique_ids,
+            ))
+            if len(subscribers) != len(unique_ids):
+                messages.error(request, "Some selected subscribers are no longer available.")
+            else:
+                changed = 0
+                for subscriber in subscribers:
+                    if subscriber.status != target:
+                        _set_subscriber_status(subscriber, target)
+                        changed += 1
+                label = dict(Subscriber.Status.choices)[target]
+                messages.success(request, f"{changed} subscriber{'s' if changed != 1 else ''} changed to {label}.")
+    return redirect(_subscriber_return_url(request, anchor=True))
 
 
 @staff_member_required
@@ -840,7 +884,12 @@ def subscribers(request):
 
     query = request.GET.get("q", "").strip()[:200]
     filtered = queryset.filter(email__icontains=query) if query else queryset
-    recent = Paginator(filtered, 100).get_page(request.GET.get("page"))
+    status_filter = request.GET.get("status", "")
+    if status_filter in Subscriber.Status.values:
+        filtered = filtered.filter(status=status_filter)
+    else:
+        status_filter = ""
+    recent = Paginator(filtered, 500).get_page(request.GET.get("page"))
     counts = {
         "active": queryset.filter(status=Subscriber.Status.ACTIVE).count(),
         "unsubscribed": queryset.filter(status=Subscriber.Status.UNSUBSCRIBED).count(),
@@ -850,6 +899,6 @@ def subscribers(request):
     return render(
         request,
         "dashboard/subscribers.html",
-        {"counts": counts, "recent": recent, "query": query, "statuses": Subscriber.Status.choices},
+        {"counts": counts, "recent": recent, "query": query, "status_filter": status_filter, "statuses": Subscriber.Status.choices},
     )
 from . import views

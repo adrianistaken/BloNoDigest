@@ -1682,10 +1682,77 @@ class DashboardAuthTests(TestCase):
 
         response = self.client.get("/admin-dashboard/subscribers/?q=bot")
         self.assertContains(response, bot.email)
-        self.assertContains(response, f"/admin-dashboard/subscribers/{bot.pk}/status/")
+        self.assertContains(response, "/admin-dashboard/subscribers/bulk-status/")
+        self.assertContains(response, f'value="{bot.pk}"')
+        self.assertContains(response, "Block selected")
         self.assertContains(response, "Blocked")
         self.assertNotContains(response, "reader@example.com")
         self.assertEqual(response.context["counts"]["total"], 2)
+
+    def test_bulk_block_handles_more_than_one_hundred_on_one_page(self):
+        region = make_region()
+        subscribers = Subscriber.objects.bulk_create([
+            Subscriber(region=region, email=f"bot{i:03d}@example.com", status=Subscriber.Status.PENDING)
+            for i in range(125)
+        ])
+        self.client.force_login(User.objects.create_user("bulk-editor", is_staff=True))
+        page = self.client.get("/admin-dashboard/subscribers/?status=pending")
+        self.assertEqual(page.context["recent"].paginator.num_pages, 1)
+        self.assertContains(page, "All on page")
+        self.assertContains(page, "bot124@example.com")
+
+        selected = subscribers[:110]
+        old_token = selected[0].confirmation_token
+        response = self.client.post("/admin-dashboard/subscribers/bulk-status/", {
+            "action": "block", "subscriber_ids": [s.pk for s in selected],
+            "status_filter": "pending", "page": "1",
+        })
+        self.assertRedirects(
+            response, "/admin-dashboard/subscribers/?page=1&status=pending#subscriber-list",
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(region.subscribers.filter(status=Subscriber.Status.BLOCKED).count(), 110)
+        self.assertEqual(region.subscribers.filter(status=Subscriber.Status.PENDING).count(), 15)
+        selected[0].refresh_from_db()
+        self.assertNotEqual(selected[0].confirmation_token, old_token)
+
+    def test_bulk_status_validates_selection_and_staff_access(self):
+        region = make_region()
+        first = Subscriber.objects.create(region=region, email="first@example.com")
+        second = Subscriber.objects.create(region=region, email="second@example.com")
+        other_region = Region.objects.create(name="Elsewhere", slug="elsewhere")
+        foreign = Subscriber.objects.create(region=other_region, email="foreign@example.com")
+        url = "/admin-dashboard/subscribers/bulk-status/"
+        self.assertEqual(self.client.post(url, {"action": "block", "subscriber_ids": [first.pk]}).status_code, 302)
+        first.refresh_from_db()
+        self.assertEqual(first.status, Subscriber.Status.ACTIVE)
+
+        self.client.force_login(User.objects.create_user("bulk-viewer"))
+        self.client.post(url, {"action": "block", "subscriber_ids": [first.pk]})
+        first.refresh_from_db()
+        self.assertEqual(first.status, Subscriber.Status.ACTIVE)
+
+        self.client.force_login(User.objects.create_user("bulk-editor", is_staff=True))
+        for data in (
+            {"action": "block"},
+            {"action": "apply", "target_status": "invalid", "subscriber_ids": [first.pk]},
+            {"action": "block", "subscriber_ids": [first.pk, foreign.pk]},
+        ):
+            self.client.post(url, data)
+            first.refresh_from_db()
+            self.assertEqual(first.status, Subscriber.Status.ACTIVE)
+
+        self.client.post(url, {
+            "action": "apply", "target_status": "unsubscribed",
+            "subscriber_ids": [first.pk, second.pk],
+        })
+        first.refresh_from_db()
+        second.refresh_from_db()
+        foreign.refresh_from_db()
+        self.assertEqual(first.status, Subscriber.Status.UNSUBSCRIBED)
+        self.assertEqual(second.status, Subscriber.Status.UNSUBSCRIBED)
+        self.assertIsNotNone(first.unsubscribed_at)
+        self.assertEqual(foreign.status, Subscriber.Status.ACTIVE)
 
     def test_page_previews_are_staff_only_and_use_sample_data(self):
         region = make_region()
