@@ -40,6 +40,7 @@ class Subscriber(TimestampedModel):
         UNSUBSCRIBED = "unsubscribed"
         BOUNCED = "bounced"
         COMPLAINED = "complained"
+        BLOCKED = "blocked", "Blocked"
 
     region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="subscribers")
     email = models.EmailField()

@@ -1539,6 +1539,75 @@ class AutomationPanelTests(TestCase):
     },
 )
 class DashboardAuthTests(TestCase):
+    def test_subscriber_status_can_block_and_restore_without_reusing_confirmation_link(self):
+        from .views import _request_confirmation
+
+        region = make_region()
+        subscriber = Subscriber.objects.create(
+            region=region, email="bot@example.com", status=Subscriber.Status.PENDING
+        )
+        old_token = subscriber.confirmation_token
+        self.client.force_login(User.objects.create_user("subscriber-editor", is_staff=True))
+        url = f"/admin-dashboard/subscribers/{subscriber.pk}/status/"
+
+        response = self.client.post(url, {"status": "blocked", "q": "bot", "page": "2"})
+        self.assertRedirects(response, "/admin-dashboard/subscribers/?q=bot&page=2", fetch_redirect_response=False)
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.BLOCKED)
+        self.assertNotEqual(subscriber.confirmation_token, old_token)
+        self.assertEqual(self.client.get("/admin-dashboard/subscribers/").context["counts"]["blocked"], 1)
+        self.client.post(f"/confirm/{old_token}/")
+        _request_confirmation(subscriber.email, "retry")
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.BLOCKED)
+        self.assertEqual(len(mail.outbox), 0)
+
+        self.client.post(url, {"status": "active"})
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.ACTIVE)
+        self.assertIsNone(subscriber.unsubscribed_at)
+
+    def test_subscriber_status_validates_input_and_sets_unsubscribe_date(self):
+        region = make_region()
+        subscriber = Subscriber.objects.create(region=region, email="person@example.com")
+        url = f"/admin-dashboard/subscribers/{subscriber.pk}/status/"
+        self.assertEqual(self.client.post(url, {"status": "blocked"}).status_code, 302)
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.ACTIVE)
+
+        self.client.force_login(User.objects.create_user("reader"))
+        self.assertEqual(self.client.post(url, {"status": "blocked"}).status_code, 302)
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.ACTIVE)
+
+        self.client.force_login(User.objects.create_user("editor", is_staff=True))
+        response = self.client.post(url, {"status": "made-up"}, follow=True)
+        self.assertContains(response, "Choose a valid subscriber status")
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.ACTIVE)
+
+        self.client.post(url, {"status": "unsubscribed"})
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.UNSUBSCRIBED)
+        self.assertIsNotNone(subscriber.unsubscribed_at)
+        self.client.post(url, {"status": "pending"})
+        subscriber.refresh_from_db()
+        self.assertEqual(subscriber.status, Subscriber.Status.PENDING)
+        self.assertIsNone(subscriber.unsubscribed_at)
+
+    def test_subscriber_list_searches_email_and_shows_status_controls(self):
+        region = make_region()
+        bot = Subscriber.objects.create(region=region, email="suspected-bot@example.com")
+        Subscriber.objects.create(region=region, email="reader@example.com")
+        self.client.force_login(User.objects.create_user("search-editor", is_staff=True))
+
+        response = self.client.get("/admin-dashboard/subscribers/?q=bot")
+        self.assertContains(response, bot.email)
+        self.assertContains(response, f"/admin-dashboard/subscribers/{bot.pk}/status/")
+        self.assertContains(response, "Blocked")
+        self.assertNotContains(response, "reader@example.com")
+        self.assertEqual(response.context["counts"]["total"], 2)
+
     def test_page_previews_are_staff_only_and_use_sample_data(self):
         region = make_region()
         Subscriber.objects.create(region=region, email="private@example.com")

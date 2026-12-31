@@ -40,6 +40,7 @@ from .models import (
     ImportRun,
     Region,
     Subscriber,
+    make_token,
 )
 from .time_formatting import normalize_event_time
 
@@ -763,6 +764,30 @@ def _subscriber_csv(queryset, scope):
 
 
 @staff_member_required
+@require_POST
+def subscriber_status(request, subscriber_id):
+    subscriber = get_object_or_404(Subscriber, pk=subscriber_id, region=_default_region())
+    status = request.POST.get("status")
+    if status not in Subscriber.Status.values:
+        messages.error(request, "Choose a valid subscriber status.")
+    elif status != subscriber.status:
+        subscriber.status = status
+        subscriber.unsubscribed_at = timezone.now() if status == Subscriber.Status.UNSUBSCRIBED else None
+        # A previous confirmation link must not activate a manually changed record.
+        subscriber.confirmation_token = make_token()
+        subscriber.save(update_fields=["status", "unsubscribed_at", "confirmation_token", "updated_at"])
+        messages.success(request, f"{subscriber.email} is now {subscriber.get_status_display()}.")
+
+    params = {}
+    if request.POST.get("q"):
+        params["q"] = request.POST["q"][:200]
+    if request.POST.get("page", "").isdigit():
+        params["page"] = request.POST["page"]
+    url = reverse("dashboard:subscribers")
+    return redirect(f"{url}?{urlencode(params)}" if params else url)
+
+
+@staff_member_required
 def subscribers(request):
     region = _default_region()
     if request.method == "POST":
@@ -786,15 +811,18 @@ def subscribers(request):
     if export in ("active", "all"):
         return _subscriber_csv(queryset, export)
 
-    recent = Paginator(queryset, 100).get_page(request.GET.get("page"))
+    query = request.GET.get("q", "").strip()[:200]
+    filtered = queryset.filter(email__icontains=query) if query else queryset
+    recent = Paginator(filtered, 100).get_page(request.GET.get("page"))
     counts = {
         "active": queryset.filter(status=Subscriber.Status.ACTIVE).count(),
         "unsubscribed": queryset.filter(status=Subscriber.Status.UNSUBSCRIBED).count(),
-        "total": recent.paginator.count,
+        "blocked": queryset.filter(status=Subscriber.Status.BLOCKED).count(),
+        "total": queryset.count(),
     }
     return render(
         request,
         "dashboard/subscribers.html",
-        {"counts": counts, "recent": recent},
+        {"counts": counts, "recent": recent, "query": query, "statuses": Subscriber.Status.choices},
     )
 from . import views

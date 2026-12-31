@@ -9,15 +9,23 @@
   </div>
 </div>
 
-<div class="dash-stat-row" aria-label="Subscriber totals">
+<div class="dash-stat-row subscriber-stats" aria-label="Subscriber totals">
   <div class="dash-stat"><strong>{{ counts.active }}</strong><span>Active subscribers</span></div>
   <div class="dash-stat"><strong>{{ counts.unsubscribed }}</strong><span>Unsubscribed</span></div>
+  <div class="dash-stat"><strong>{{ counts.blocked }}</strong><span>Blocked</span></div>
   <div class="dash-stat"><strong>{{ counts.total }}</strong><span>All time</span></div>
 </div>
 
 <div class="subscriber-layout">
   <section class="dash-panel subscriber-list">
     <div class="dash-panel-title">Recent subscribers</div>
+    <form method="get" class="subscriber-search" role="search">
+      <label for="subscriber-query">Find an email</label>
+      <input id="subscriber-query" type="search" name="q" value="{{ query }}" placeholder="Search email address">
+      <button type="submit" class="dash-button secondary">Search</button>
+      {% if query %}<a href="{% url 'dashboard:subscribers' %}">Clear</a>{% endif %}
+    </form>
+    <p class="subscriber-guidance">Set suspected bot signups to Blocked. Blocked addresses cannot sign up again, and only Active subscribers receive digests.</p>
     <div class="dash-table-wrap">
       <table class="dash-table">
         <thead><tr><th>Email</th><th>Status</th><th>Signed up</th><th>Source</th><th>Last email</th></tr></thead>
@@ -25,13 +33,24 @@
           {% for subscriber in recent %}
             <tr>
               <td class="subscriber-email">{{ subscriber.email }}</td>
-              <td><span class="subscriber-state {% if subscriber.status == "active" %}active{% endif %}">{{ subscriber.get_status_display }}</span></td>
+              <td>
+                <form method="post" action="{% url 'dashboard:subscriber_status' subscriber.pk %}" class="subscriber-status-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="q" value="{{ query }}">
+                  <input type="hidden" name="page" value="{{ recent.number }}">
+                  <label class="sr-only" for="subscriber-status-{{ subscriber.pk }}">Status for {{ subscriber.email }}</label>
+                  <select id="subscriber-status-{{ subscriber.pk }}" name="status" aria-label="Status for {{ subscriber.email }}">
+                    {% for value, label in statuses %}<option value="{{ value }}" {% if value == subscriber.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                  </select>
+                  <button type="submit" class="dash-button secondary">Save</button>
+                </form>
+              </td>
               <td>{{ subscriber.subscribed_at|date:"M j, Y, g:i A" }}</td>
               <td>{{ subscriber.source|default:"—" }}</td>
               <td>{{ subscriber.last_email_sent_at|date:"M j, Y"|default:"—" }}</td>
             </tr>
           {% empty %}
-            <tr><td colspan="5" class="subscriber-empty">No subscribers yet.</td></tr>
+            <tr><td colspan="5" class="subscriber-empty">{% if query %}No email addresses match your search.{% else %}No subscribers yet.{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -39,11 +58,11 @@
     {% if recent.has_other_pages %}
       <nav class="subscriber-pagination" aria-label="Subscriber pages">
         {% if recent.has_previous %}
-          <a class="dash-button secondary" href="?page={{ recent.previous_page_number }}">← Previous</a>
+          <a class="dash-button secondary" href="?page={{ recent.previous_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">← Previous</a>
         {% endif %}
         <span>Page {{ recent.number }} of {{ recent.paginator.num_pages }}</span>
         {% if recent.has_next %}
-          <a class="dash-button secondary" href="?page={{ recent.next_page_number }}">Next →</a>
+          <a class="dash-button secondary" href="?page={{ recent.next_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">Next →</a>
         {% endif %}
       </nav>
     {% endif %}
